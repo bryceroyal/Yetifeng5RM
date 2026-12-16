@@ -370,6 +370,9 @@ fn main() -> ! {
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;
     let mut seed = hal::uptime::now32() | 1;
     let boot_mode = app.settings().boot_display_mode;
+    // The hold is timed on the clock from here, logo drawing included:
+    // each snow frame's flash reads and redraws take longer than its delay.
+    let boot_start = hal::uptime::now32();
     backlight.on();
     match boot_mode {
         1 | 2 => draw_boot_logo(&mut display, &mut app, 0, BANDS),
@@ -390,8 +393,9 @@ fn main() -> ! {
         for f in flakes.iter_mut() {
             *f = ui::boot::Flake::spawn(&mut seed, true);
         }
-        let mut remaining_ms: u32 = 2000;
-        while remaining_ms > 0 {
+        // 1.5 s in 100 us ticks.
+        while hal::uptime::now32().wrapping_sub(boot_start) < 15_000 {
+            let frame_start = hal::uptime::now32();
             check_power_off(
                 &dp.gpiob,
                 &dp.gpiof,
@@ -407,8 +411,8 @@ fn main() -> ! {
                 f.fall(&mut seed);
                 f.draw(display.as_draw_target());
             }
-            delay_ms(30);
-            remaining_ms = remaining_ms.saturating_sub(30);
+            // At most one frame per 30 ms, so flakes keep their speed.
+            while hal::uptime::now32().wrapping_sub(frame_start) < 300 {}
         }
         for f in flakes.iter() {
             restore_logo(&mut display, &mut app, f);
