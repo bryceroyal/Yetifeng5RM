@@ -411,6 +411,8 @@ fn main() -> ! {
         backlight.on();
     }
 
+    app.start_receiving(&mut cp.SYST);
+
     let mut ui_state = ui::UiState::new();
 
     let mut cps_handshake = cps::HandshakeDetector::new();
