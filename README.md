@@ -23,7 +23,7 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
-| **Look and feel** | Skull start-up logo with a CRT static effect, black and red menus, a custom start-up tune and a lower key beep |
+| **Look and feel** | Skull start-up logo with snow falling over it, black and red menus, a custom start-up tune and a lower key beep |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 
@@ -69,7 +69,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e42dfbfeaa2e34d9
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 385b261e0472c237
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads

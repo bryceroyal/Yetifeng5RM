@@ -127,6 +127,26 @@ fn draw_boot_logo(
     }
 }
 
+/// Repaints the logo under a snowflake from the copy in flash.
+fn restore_logo(
+    display: &mut device::display::Display<'_>,
+    app: &mut app::App<'_>,
+    flake: &ui::boot::Flake,
+) {
+    let size = flake.size();
+    let mut row = [0u8; 4];
+    let bytes = &mut row[..size as usize * 2];
+    for dy in 0..size {
+        let y = flake.y() + dy;
+        app.storage_mut().read_raw(
+            flash_map::addr::BOOT_LOGO_ADDR
+                + (y as u32 * flash_map::BOOT_LOGO_WIDTH as u32 + flake.x as u32) * 2,
+            bytes,
+        );
+        ui::boot::draw_logo_rect(display.as_draw_target(), flake.x, y, size, 1, bytes);
+    }
+}
+
 #[entry]
 fn main() -> ! {
     let dp = unsafe { pac::Peripherals::steal() };
@@ -346,24 +366,16 @@ fn main() -> ! {
     );
     app.init_battery_samples();
 
-    // Logo boot: a CRT warming up. A few frames of snow, then the logo, which
-    // glitches and flickers through the hold below.
+    // Logo boot: the logo, with snow falling over it through the hold below.
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;
     let mut seed = hal::uptime::now32() | 1;
     let boot_mode = app.settings().boot_display_mode;
+    // The hold is timed on the clock from here, logo drawing included:
+    // each snow frame's flash reads and redraws take longer than its delay.
+    let boot_start = hal::uptime::now32();
     backlight.on();
     match boot_mode {
-        1 | 2 => {
-            for _ in 0..6 {
-                ui::boot::draw_snow(
-                    display.as_draw_target(),
-                    0,
-                    flash_map::BOOT_LOGO_HEIGHT,
-                    &mut seed,
-                );
-            }
-            draw_boot_logo(&mut display, &mut app, 0, BANDS);
-        }
+        1 | 2 => draw_boot_logo(&mut display, &mut app, 0, BANDS),
         // 0 = None: screen is already cleared black from just after
         // `display.init()`, nothing more to draw.
         _ => {}
@@ -377,9 +389,13 @@ fn main() -> ! {
             });
         }
 
-        let mut remaining_ms: u32 = 1000;
-        let mut glitch: Option<u16> = None;
-        while remaining_ms > 0 {
+        let mut flakes = [ui::boot::Flake::spawn(&mut seed, true); ui::boot::FLAKES];
+        for f in flakes.iter_mut() {
+            *f = ui::boot::Flake::spawn(&mut seed, true);
+        }
+        // 1.5 s in 100 us ticks.
+        while hal::uptime::now32().wrapping_sub(boot_start) < 15_000 {
+            let frame_start = hal::uptime::now32();
             check_power_off(
                 &dp.gpiob,
                 &dp.gpiof,
@@ -387,28 +403,20 @@ fn main() -> ! {
                 &mut app,
                 &mut cp.SYST,
             );
-            backlight.on();
-            if let Some(band) = glitch.take() {
-                draw_boot_logo(&mut display, &mut app, band, band + 3);
+            // Every flake's old spot first, so none paints over one already moved.
+            for f in flakes.iter() {
+                restore_logo(&mut display, &mut app, f);
             }
-            let r = ui::boot::next_random(&mut seed);
-            if remaining_ms > 60 && r & 3 == 0 {
-                let band = (r >> 8) as u16 % (BANDS - 2);
-                ui::boot::draw_snow(
-                    display.as_draw_target(),
-                    band * ui::boot::LOGO_CHUNK_ROWS,
-                    3 * ui::boot::LOGO_CHUNK_ROWS,
-                    &mut seed,
-                );
-                glitch = Some(band);
+            for f in flakes.iter_mut() {
+                f.fall(&mut seed);
+                f.draw(display.as_draw_target());
             }
-            if remaining_ms > 60 && r & 0x70 == 0 {
-                backlight.off();
-            }
-            delay_ms(30);
-            remaining_ms = remaining_ms.saturating_sub(30);
+            // At most one frame per 30 ms, so flakes keep their speed.
+            while hal::uptime::now32().wrapping_sub(frame_start) < 300 {}
         }
-        backlight.on();
+        for f in flakes.iter() {
+            restore_logo(&mut display, &mut app, f);
+        }
     }
 
     app.start_receiving(&mut cp.SYST);
