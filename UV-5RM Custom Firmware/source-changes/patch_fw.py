@@ -93,7 +93,19 @@ patch("src/app/side_ops.rs",
        "                    load_channel_num(app, num);\n"
        "                    sync_watching_to_master(app, syst);\n                }\n            }\n"),
       ("            s.rx_freq_hz = value * 1000;\n            s.refresh_cfg_freqs();\n",
-       "            s.rx_freq_hz = value * 1000;\n            s.auto_modulation();\n            s.refresh_cfg_freqs();\n"),
+       "            s.rx_freq_hz = snap_typed_khz(value, s.step_deci_hz() * 10);\n            s.auto_modulation();\n            s.refresh_cfg_freqs();\n"),
+      # VFO entry holds whole kHz only: land 151.107 on 151.10750 with a 2.5 kHz step.
+      ("pub(super) fn commit_input(app: &mut App, syst: &mut SYST) {\n",
+       "/// VFO entry holds whole kHz only, so 151.10750 can be typed no further than\n"
+       "/// 151.107. Recover the lost fraction: if a multiple of the step lies within\n"
+       "/// the kHz typed, use it. Otherwise keep the frequency as typed, so a value\n"
+       "/// already exact on another grid (146.520 with a 6.25 kHz step) isn't moved.\n"
+       "fn snap_typed_khz(khz: u32, step_hz: u32) -> u32 {\n"
+       "    let typed = khz * 1000;\n"
+       "    if step_hz == 0 {\n        return typed;\n    }\n"
+       "    let snapped = typed.div_ceil(step_hz) * step_hz;\n"
+       "    if snapped - typed < 1000 {\n        snapped\n    } else {\n        typed\n    }\n}\n\n"
+       "pub(super) fn commit_input(app: &mut App, syst: &mut SYST) {\n"),
       ("            let num = if app.storage.is_channel_empty(num) {\n",
        "            let num = if app.storage.is_channel_empty(num)\n                || !modes::contains(app.chan_mode, num)\n            {\n"))
 s_path = os.path.join(root, "src/app/side_ops.rs")
