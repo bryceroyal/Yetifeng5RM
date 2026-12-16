@@ -217,8 +217,12 @@ fn load_segment(
     let image_len = seg.image_len as usize;
     let bss_len = seg.bss_len as usize;
     let total = image_len.saturating_add(bss_len);
+    // checked_add: a huge offset must not wrap round and pass the slot check.
+    let image_end = seg.offset.checked_add(seg.image_len);
     if total > ARENA_MAX
-        || seg.offset as u32 + seg.image_len > addr::OVERLAY_SLOT_SIZE
+        || image_end.is_none_or(|end| end > addr::OVERLAY_SLOT_SIZE)
+        // The entry point has to land inside the image just loaded.
+        || seg.entry_off >= seg.image_len
     {
         return Err(LoadError::TooBig);
     }
