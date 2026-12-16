@@ -91,6 +91,8 @@ struct Signal {
 struct Sim {
     now: u32,
     fb: Vec<u16>,
+    /// How many times each pixel was painted: above 1 in one redraw is a flicker.
+    paints: Vec<u8>,
     tuned: u32,
     wide: bool,
     cfg_rx: u32,
@@ -130,6 +132,7 @@ fn reset(master: u32) {
         SIM = Some(Sim {
             now: 1000,
             fb: vec![0; W * H],
+            paints: vec![0; W * H],
             tuned: master,
             wide: true,
             cfg_rx: master,
@@ -219,6 +222,8 @@ impl DrawTarget for Sim {
         for Pixel(p, c) in pixels {
             if p.x >= 0 && p.y >= 0 && (p.x as usize) < W && (p.y as usize) < H {
                 self.fb[p.y as usize * W + p.x as usize] = RawU16::from(c).into_inner();
+                let n = &mut self.paints[p.y as usize * W + p.x as usize];
+                *n = n.saturating_add(1);
             }
         }
         Ok(())
@@ -1165,6 +1170,8 @@ fn test_fox() {
 struct Menu {
     rows: &'static [(&'static str, Option<&'static str>)],
     logo: Vec<u8>,
+    /// Digit cursor shown in every value, as while typing one in.
+    cursor: Option<usize>,
 }
 
 impl ui::list::ListSource for Menu {
@@ -1186,6 +1193,9 @@ impl ui::list::ListSource for Menu {
             }
             None => false,
         }
+    }
+    fn cursor(&mut self, _i: usize) -> Option<usize> {
+        self.cursor
     }
 }
 
@@ -1215,7 +1225,7 @@ fn test_menus() {
     ];
     for (name, title, rows, selected) in lists {
         reset(0);
-        let mut menu = Menu { rows, logo: logo.clone() };
+        let mut menu = Menu { rows, logo: logo.clone(), cursor: None };
         let mut cache = ui::list::Cache::new();
         ui::list::draw_list(sim(), title, &mut menu, selected, false, &mut cache);
         shot(name);
@@ -1223,7 +1233,10 @@ fn test_menus() {
         check(red > 2000, &format!("{name}: skull visible behind the list"));
         // Moving the cursor must repaint only two rows, and match a full draw.
         if selected > 0 {
+            sim().paints.fill(0);
             ui::list::draw_list(sim(), title, &mut menu, selected - 1, false, &mut cache);
+            let twice = sim().paints.iter().filter(|&&n| n > 1).count();
+            check(twice == 0, &format!("{name}: cursor move paints each pixel once ({twice} painted twice)"));
             let moved = sim().fb.clone();
             ui::list::draw_list(sim(), title, &mut menu, selected, false, &mut cache);
             let back = sim().fb.clone();
@@ -1237,10 +1250,13 @@ fn test_menus() {
     }
     // A scroll can't leave the previous screen's bottom edge behind.
     reset(0);
-    let mut menu = Menu { rows: MODES, logo: logo.clone() };
+    let mut menu = Menu { rows: MODES, logo: logo.clone(), cursor: None };
     let mut cache = ui::list::Cache::new();
     ui::list::draw_list(sim(), "MODE", &mut menu, 0, false, &mut cache);
+    sim().paints.fill(0);
     ui::list::draw_list(sim(), "MODE", &mut menu, 8, false, &mut cache);
+    let twice = sim().paints.iter().filter(|&&n| n > 1).count();
+    check(twice == 0, &format!("scrolling paints each pixel once ({twice} painted twice)"));
     let scrolled = sim().fb.clone();
     reset(0);
     ui::list::draw_list(sim(), "MODE", &mut menu, 8, false, &mut ui::list::Cache::new());
@@ -1248,11 +1264,25 @@ fn test_menus() {
 
     // Blank logo: text must still be readable rather than white on white.
     reset(0);
-    let mut menu = Menu { rows: MODES, logo: vec![0xFF; 160 * 128 * 2] };
+    let mut menu = Menu { rows: MODES, logo: vec![0xFF; 160 * 128 * 2], cursor: None };
     ui::list::draw_list(sim(), "MODE", &mut menu, 3, false, &mut ui::list::Cache::new());
     shot("menu_5_blank_logo");
     let white = sim().fb.iter().filter(|&&p| p == 0xFFFF).count();
     check(white < 2000, "an erased logo shows black, not white");
+
+    // Editing: arrows round the value, a digit cursor, and a value with no label.
+    const ENTRY: &[(&str, Option<&str>)] = &[("", Some("146.520")), ("OFFSET", Some("0.600"))];
+    let editing: [(&str, &str, &'static [(&'static str, Option<&'static str>)], usize, bool, Option<usize>); 3] = [
+        ("menu_6_arrows", "RADIO", RADIO, 10, true, None),
+        ("menu_7_cursor", "RADIO", RADIO, 10, false, Some(2)),
+        ("menu_8_cursor_left", "OFFSET", ENTRY, 0, false, Some(3)),
+    ];
+    for (name, title, rows, selected, arrows, cursor) in editing {
+        reset(0);
+        let mut menu = Menu { rows, logo: logo.clone(), cursor };
+        ui::list::draw_list(sim(), title, &mut menu, selected, arrows, &mut ui::list::Cache::new());
+        shot(name);
+    }
 }
 
 // SEARCH QT: two parts in one package, with the firmware's Chain emulated.

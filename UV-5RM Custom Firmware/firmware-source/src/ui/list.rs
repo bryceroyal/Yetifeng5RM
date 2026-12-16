@@ -1,10 +1,11 @@
 use embedded_graphics::mono_font::{ascii::FONT_6X10, MonoTextStyle};
-use embedded_graphics::pixelcolor::Rgb565;
+use embedded_graphics::image::GetPixel;
+use embedded_graphics::pixelcolor::{BinaryColor, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
-use super::backdrop::draw_backdrop;
+use super::backdrop::{backdrop_line, draw_backdrop};
 use super::{TextBuf, SCREEN_H, SCREEN_W};
 
 const BG: Rgb565 = Rgb565::BLACK;
@@ -227,6 +228,37 @@ where
     draw_centered(lcd, title, FONT_6X10.baseline as i32 + 2);
 }
 
+/// One screen line composed in RAM. Drawing calls land here and only pixels
+/// on line `y` are kept, so a row reaches the screen once, background and text
+/// together, instead of background first: that gap made the text flicker.
+struct Line {
+    y: i32,
+    px: [Rgb565; SCREEN_W as usize],
+}
+
+impl Dimensions for Line {
+    fn bounding_box(&self) -> Rectangle {
+        Rectangle::new(Point::new(0, self.y), Size::new(SCREEN_W as u32, 1))
+    }
+}
+
+impl DrawTarget for Line {
+    type Color = Rgb565;
+    type Error = core::convert::Infallible;
+
+    fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Pixel<Rgb565>>,
+    {
+        for Pixel(p, c) in pixels {
+            if p.y == self.y && p.x >= 0 && p.x < SCREEN_W {
+                self.px[p.x as usize] = c;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn draw_row<D>(
     lcd: &mut D,
     source: &mut dyn ListSource,
@@ -240,74 +272,78 @@ fn draw_row<D>(
 {
     let row_top = LIST_TOP + slot as i32 * ROW_HEIGHT;
     let is_selected = index < total && index == selected;
-    if !is_selected {
-        draw_backdrop(
-            lcd,
-            &mut |addr, buf| source.read_flash(addr, buf),
-            row_top,
-            ROW_HEIGHT,
-        );
-    }
-
-    if index >= total {
-        return; // blank row below the end of a shorter list
-    }
-
-    if is_selected {
-        Rectangle::new(
-            Point::new(0, row_top),
-            Size::new(SCREEN_W as u32, ROW_HEIGHT as u32),
-        )
-        .into_styled(PrimitiveStyle::with_fill(SELECT_BG))
-        .draw(lcd)
-        .ok();
-    }
-    let fg = FG;
-    let baseline = row_top + FONT_6X10.baseline as i32 + 2;
 
     let mut label: TextBuf<20> = TextBuf::new();
-    source.label(index, &mut label);
-    let label_is_empty = label.as_str().is_empty();
+    let mut value: TextBuf<VALUE_MAX> = TextBuf::new();
+    let mut has_value = false;
+    let mut cursor = None;
+    if index < total {
+        source.label(index, &mut label);
+        has_value = source.value(index, &mut value);
+        if has_value {
+            cursor = source.cursor(index);
+        }
+    }
+    let value = if has_value { Some(value.as_str()) } else { None };
+
+    let mut line = Line {
+        y: row_top,
+        px: [SELECT_BG; SCREEN_W as usize],
+    };
+    for y in row_top..row_top + ROW_HEIGHT {
+        line.y = y;
+        if is_selected {
+            line.px = [SELECT_BG; SCREEN_W as usize];
+        } else {
+            backdrop_line(&mut |addr, buf| source.read_flash(addr, buf), y, &mut line.px);
+        }
+        if index < total {
+            draw_row_content(
+                &mut line,
+                label.as_str(),
+                value,
+                cursor,
+                is_selected && show_arrows,
+                row_top,
+            );
+        }
+        let area = Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, 1));
+        lcd.fill_contiguous(&area, line.px.iter().copied()).ok();
+    }
+}
+
+/// A row's text, cursor and arrows, drawn over whatever background is there.
+fn draw_row_content(
+    lcd: &mut Line,
+    label: &str,
+    value: Option<&str>,
+    cursor: Option<usize>,
+    arrows: bool,
+    row_top: i32,
+) {
+    let fg = FG;
+    let baseline = row_top + FONT_6X10.baseline as i32 + 2;
+    let label_is_empty = label.is_empty();
 
     if !label_is_empty {
-        Text::new(
-            label.as_str(),
-            Point::new(4, baseline),
-            MonoTextStyle::new(&FONT_6X10, fg),
-        )
-        .draw(lcd)
-        .ok();
+        line_text(lcd, label, 4, baseline, fg);
     }
 
-    let mut value: TextBuf<18> = TextBuf::new();
-    if source.value(index, &mut value) {
-        if let Some(cursor) = source.cursor(index) {
-            if label_is_empty {
-                draw_value_with_cursor_left(
-                    lcd,
-                    value.as_str(),
-                    cursor,
-                    row_top,
-                    baseline,
-                    fg,
-                );
-            } else {
-                draw_value_with_cursor(
-                    lcd,
-                    value.as_str(),
-                    cursor,
-                    row_top,
-                    baseline,
-                    fg,
-                );
-            }
-        } else if is_selected && show_arrows {
-            draw_editing_value(lcd, value.as_str(), row_top, fg);
-        } else if label_is_empty {
-            draw_value_left(lcd, value.as_str(), baseline, fg);
+    let Some(value) = value else {
+        return;
+    };
+    if let Some(cursor) = cursor {
+        if label_is_empty {
+            draw_value_with_cursor_left(lcd, value, cursor, row_top, baseline, fg);
         } else {
-            draw_value(lcd, value.as_str(), baseline, fg);
+            draw_value_with_cursor(lcd, value, cursor, row_top, baseline, fg);
         }
+    } else if arrows {
+        draw_editing_value(lcd, value, row_top, fg);
+    } else if label_is_empty {
+        draw_value_left(lcd, value, baseline, fg);
+    } else {
+        draw_value(lcd, value, baseline, fg);
     }
 }
 
@@ -335,45 +371,51 @@ where
     .ok();
 }
 
-fn draw_value<D>(lcd: &mut D, text: &str, baseline_y: i32, fg: Rgb565)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let width =
-        text.len() as i32 * FONT_6X10.character_size.width as i32;
-    let x = SCREEN_W - RIGHT_MARGIN - width;
-    Text::new(
-        text,
-        Point::new(x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, fg),
-    )
-    .draw(lcd)
-    .ok();
+/// Draws `text` in `FONT_6X10` onto `line`, the part of it that falls on the
+/// line. Same placement as `Text::new(text, (x, baseline))`; reading the font
+/// directly keeps a second copy of the library's text renderer out of flash.
+fn line_text(line: &mut Line, text: &str, x: i32, baseline: i32, fg: Rgb565) {
+    let font = &FONT_6X10;
+    let w = font.character_size.width as i32;
+    let h = font.character_size.height as i32;
+    let gy = line.y - (baseline - font.baseline as i32);
+    if gy < 0 || gy >= h {
+        return;
+    }
+    let per_row = font.image.size().width as i32 / w;
+    let mut cx = x;
+    for c in text.chars() {
+        let g = font.glyph_mapping.index(c) as i32;
+        let (ox, oy) = ((g % per_row) * w, (g / per_row) * h);
+        for dx in 0..w {
+            let px = cx + dx;
+            if (0..SCREEN_W).contains(&px)
+                && font.image.pixel(Point::new(ox + dx, oy + gy)) == Some(BinaryColor::On)
+            {
+                line.px[px as usize] = fg;
+            }
+        }
+        cx += w + font.character_spacing as i32;
+    }
 }
 
-fn draw_value_left<D>(lcd: &mut D, text: &str, baseline_y: i32, fg: Rgb565)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    Text::new(
-        text,
-        Point::new(4, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, fg),
-    )
-    .draw(lcd)
-    .ok();
+fn draw_value(lcd: &mut Line, text: &str, baseline_y: i32, fg: Rgb565) {
+    let width = text.len() as i32 * FONT_6X10.character_size.width as i32;
+    line_text(lcd, text, SCREEN_W - RIGHT_MARGIN - width, baseline_y, fg);
 }
 
-fn draw_value_with_cursor<D>(
-    lcd: &mut D,
+fn draw_value_left(lcd: &mut Line, text: &str, baseline_y: i32, fg: Rgb565) {
+    line_text(lcd, text, 4, baseline_y, fg);
+}
+
+fn draw_value_with_cursor(
+    lcd: &mut Line,
     text: &str,
     cursor_index: usize,
     row_top: i32,
     baseline_y: i32,
     fg: Rgb565,
-) where
-    D: DrawTarget<Color = Rgb565>,
-{
+) {
     draw_value(lcd, text, baseline_y, fg);
 
     let char_w = FONT_6X10.character_size.width as i32;
@@ -383,77 +425,54 @@ fn draw_value_with_cursor<D>(
     draw_cursor_box(lcd, text, cursor_index, x0, row_top, baseline_y, fg);
 }
 
-fn draw_value_with_cursor_left<D>(
-    lcd: &mut D,
+fn draw_value_with_cursor_left(
+    lcd: &mut Line,
     text: &str,
     cursor_index: usize,
     row_top: i32,
     baseline_y: i32,
     fg: Rgb565,
-) where
-    D: DrawTarget<Color = Rgb565>,
-{
+) {
     draw_value_left(lcd, text, baseline_y, fg);
     draw_cursor_box(lcd, text, cursor_index, 4, row_top, baseline_y, fg);
 }
 
-fn draw_cursor_box<D>(
-    lcd: &mut D,
+fn draw_cursor_box(
+    lcd: &mut Line,
     text: &str,
     cursor_index: usize,
     x0: i32,
     row_top: i32,
     baseline_y: i32,
     fg: Rgb565,
-) where
-    D: DrawTarget<Color = Rgb565>,
-{
+) {
     let char_w = FONT_6X10.character_size.width as i32;
 
     let ch = text.chars().nth(cursor_index).unwrap_or(' ');
     let cursor_x = x0 + cursor_index as i32 * char_w;
     let inverted = if fg == FG { BG } else { FG };
-    Rectangle::new(
-        Point::new(cursor_x, row_top),
-        Size::new(char_w as u32, ROW_HEIGHT as u32),
-    )
-    .into_styled(PrimitiveStyle::with_fill(fg))
-    .draw(lcd)
-    .ok();
+    // The box spans the whole row, so every line of it gets the fill.
+    if (row_top..row_top + ROW_HEIGHT).contains(&lcd.y) {
+        for x in cursor_x.max(0)..(cursor_x + char_w).min(SCREEN_W) {
+            lcd.px[x as usize] = fg;
+        }
+    }
 
     let mut ch_buf = [0u8; 4];
-    Text::new(
-        ch.encode_utf8(&mut ch_buf),
-        Point::new(cursor_x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, inverted),
-    )
-    .draw(lcd)
-    .ok();
+    line_text(lcd, ch.encode_utf8(&mut ch_buf), cursor_x, baseline_y, inverted);
 }
 
 /// `'^'`/`'v'` glyphs stand in for up/down arrow triangles
-fn draw_editing_value<D>(lcd: &mut D, text: &str, row_top: i32, fg: Rgb565)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
+fn draw_editing_value(lcd: &mut Line, text: &str, row_top: i32, fg: Rgb565) {
     let char_w = FONT_6X10.character_size.width as i32;
     let value_width = text.len() as i32 * char_w;
     let total_width = char_w + ARROW_GAP + value_width + ARROW_GAP + char_w;
     let start_x = SCREEN_W - RIGHT_MARGIN - total_width;
     let baseline = row_top + FONT_6X10.baseline as i32 + 2;
-    let style = MonoTextStyle::new(&FONT_6X10, fg);
 
-    Text::new("^", Point::new(start_x, baseline), style)
-        .draw(lcd)
-        .ok();
-
+    line_text(lcd, "^", start_x, baseline, fg);
     let value_x = start_x + char_w + ARROW_GAP;
-    Text::new(text, Point::new(value_x, baseline), style)
-        .draw(lcd)
-        .ok();
-
+    line_text(lcd, text, value_x, baseline, fg);
     let down_x = value_x + value_width + ARROW_GAP;
-    Text::new("v", Point::new(down_x, baseline), style)
-        .draw(lcd)
-        .ok();
+    line_text(lcd, "v", down_x, baseline, fg);
 }
