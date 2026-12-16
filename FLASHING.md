@@ -101,7 +101,7 @@ nothing to change. Run it anyway to confirm.
 - **Transmit:** `SETTINGS` → set `TXINH` to off. A freshly flashed stock radio starts with it on.
 - **TX lock:** `SETTINGS` → `SYSTEM` → `FLOCK` (default `FCC HAM`).
 - **Bands:** a radio flashed with this firmware for the first time only shows `ALL` and
-  `CUSTOM RANGE` under **Band** until you write bands from `UV-5RM_Channels.html` (Chrome or Edge).
+  `CUSTOM RANGE` in the Band menu (**Search**, the green key) until you write bands from `UV-5RM_Channels.html` (Chrome or Edge).
 - **Key test:** receive on a known channel, key up briefly on low power, and open `TEXT`.
 
 ## Updating a single app (no flash needed)

@@ -576,9 +576,9 @@ impl SettingItem {
             #[cfg(feature = "g_keys")]
             Side2Long => "S2-LG",
             #[cfg(feature = "g_keys")]
-            BandShort => "BND-SH",
+            BandShort => "SRCH-SH",
             #[cfg(feature = "g_keys")]
-            BandLong => "BND-LG",
+            BandLong => "SRCH-LG",
 
             #[cfg(feature = "g_ani")]
             AniTx => "ANI-TX",
@@ -661,6 +661,7 @@ fn key_function_label(v: u8) -> &'static str {
         6 => "SCAN",
         7 => "POWER",
         8 => "LIGHT",
+        9 => "BANDS",
         10 => "REVERSE",
         _ => "NONE",
     }

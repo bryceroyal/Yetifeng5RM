@@ -1,4 +1,4 @@
-use super::{scan, App};
+use super::{modes, scan, App};
 use cortex_m::peripheral::SYST;
 
 /// The menu slot TEXT is installed in.
@@ -16,6 +16,8 @@ pub enum KeyFunction {
     Flashlight,
     Reverse,
     OpenText,
+    /// The Band menu: ALL, the bands made on the PC page, CUSTOM RANGE.
+    Bands,
 }
 
 impl KeyFunction {
@@ -31,6 +33,7 @@ impl KeyFunction {
             KeyFunction::Flashlight => "LIGHT",
             KeyFunction::Reverse => "REVERSE",
             KeyFunction::OpenText => "TEXT",
+            KeyFunction::Bands => "BANDS",
         }
     }
 }
@@ -45,7 +48,8 @@ pub(super) fn from_u8(v: u8) -> KeyFunction {
         6 => KeyFunction::Scan,
         7 => KeyFunction::Power,
         8 => KeyFunction::Flashlight,
-        // 9 => search (now app)
+        // 9 was search, now an app; reused for the Band menu
+        9 => KeyFunction::Bands,
         10 => KeyFunction::Reverse,
         _ => KeyFunction::None,
     }
@@ -69,5 +73,6 @@ pub(super) fn invoke(app: &mut App, syst: &mut SYST, func: KeyFunction) {
         KeyFunction::Flashlight => app.flashlight.toggle(),
         // TODO: search
         KeyFunction::Reverse => app.toggle_reverse(syst),
+        KeyFunction::Bands => modes::open_menu(app),
     }
 }
