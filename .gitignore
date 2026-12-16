@@ -1,5 +1,6 @@
 # Personal: channel dumps, settings and calibration from specific radios.
 UV-5RM Custom Firmware/backup/
+UV-5RM Custom Firmware/my-backup*/
 *.img
 radio_channels*.bin
 radio_settings*.bin
