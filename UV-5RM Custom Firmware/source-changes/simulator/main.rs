@@ -1896,6 +1896,16 @@ fn test_text() {
     let packet_ms = 16 * 356 / 10;
     println!("     reply keyed {} ms after the packet ended", reply_ms as i32 - packet_ms);
     check(reply_ms as i32 - packet_ms >= 200 && reply_ms as i32 - packet_ms <= 400, "with a quiet channel the reply waits its minimum");
+    // A radio whose idle noise reads above the old fixed -98 dBm busy level.
+    sim().floor = 80;
+    text_open();
+    let start = sim().now;
+    air_packet(&words_of(&make_packet(9, 43, 0, 1, b"NOISY")));
+    run_span(app, start, 3000);
+    let noisy_ms = chip().tx_key_time.wrapping_sub(start) as i32 / 10 - packet_ms;
+    println!("     with idle at -90 dBm the reply keyed {noisy_ms} ms after the packet ended");
+    check(chip().aired.len() == 1 && noisy_ms >= 200 && noisy_ms <= 400, "a radio with noisy idle readings still replies without the long wait");
+    sim().floor = 60;
     text_open();
     let start = sim().now;
     press(app, 18);
@@ -1922,14 +1932,16 @@ fn test_text() {
     text_open();
     air_packet(&words_of(&make_packet(9, 61, 0, 1, b"STUCK")));
     add(OUT, 120, -1, |_| true);
-    run(app, 6);
-    check(textapp::debug_got() == 1 && chip().aired.is_empty(), "with a carrier that never stops, the reply is dropped rather than talked over it");
+    run(app, 2);
+    check(textapp::debug_got() == 1 && chip().aired.is_empty(), "with a carrier that won't stop, the reply holds off at first");
+    run(app, 4);
+    check(chip().aired.len() == 1, "but goes anyway after the wait, so a radio that never reads quiet still answers");
     sim().signals.clear();
     run(app, 2);
-    check(chip().aired.is_empty(), "and doesn't go out later on its own");
+    check(chip().aired.len() == 1, "and only once");
     air_packet(&words_of(&make_packet(9, 61, 0, 1, b"STUCK")));
     run(app, 1);
-    check(chip().aired.len() == 1 && textapp::debug_got() == 1, "the sender's next try gets it");
+    check(chip().aired.len() == 2 && textapp::debug_got() == 1, "a repeat from the sender is answered again, not shown twice");
     text_open();
     press(app, 18);
     add(OUT, 120, -1, |_| true);
@@ -2467,6 +2479,18 @@ fn test_text() {
     check(chip().regs[0x58] == 0 && !sim().transmitting, "with the modem off");
     app(&API, AppEvent::Leave);
     check(chip().regs[0x58] == 0, "a second clean-up is harmless");
+    // The firmware now receives voice with de-emphasis and the low-pass on.
+    nor_clear();
+    reset(OUT);
+    chip_reset();
+    chip().regs[0x2B] = 0x0000;
+    textapp::entry(&API, AppEvent::Enter);
+    check(chip().regs[0x2B] == 0x0300, "listens with RX de-emphasis and low-pass off, as the modem was tuned");
+    press(app, 18);
+    check(chip().regs[0x2B] == 0x0300, "and again after sending");
+    check(hold(app, 13), "leaves");
+    check(chip().regs[0x2B] == 0x0000, "and puts the firmware's voice filters back");
+    chip().regs[0x2B] = 0x0300;
 }
 
 fn test_txlab() {
@@ -2480,6 +2504,12 @@ fn test_txlab() {
     c.regs[0x74] = 0xF50B;
     c.regs[0x7D] = 0xE97F;
     c.regs[0x7E] = 0x303E;
+    // Receive level as the firmware writes it: calibrated AF level 50, DAC gain 15.
+    c.regs[0x48] = 0x8000 | (50 << 4) | 15;
+    // The firmware's AGC table.
+    for (r, v) in [(0x13, 0x03DF), (0x12, 0x03DB), (0x11, 0x033A), (0x10, 0x0318), (0x14, 0x0210), (0x49, 0x2AB2), (0x7B, 0x73DC)] {
+        c.regs[r] = v;
+    }
     let before = c.regs;
     app(&API, AppEvent::Enter);
     app(&API, AppEvent::Draw);
@@ -2506,7 +2536,25 @@ fn test_txlab() {
     txlab::debug_select(7);
     press(app, 11);
     check(chip().regs[0x2B] == 0x0201, "RX de-emphasis on clears bit 8");
+    txlab::debug_select(9);
+    press(app, 10);
+    check(chip().regs[0x48] == 0x8000 | (49 << 4) | 15, "RX AF level 50 to 49, top bits kept");
+    txlab::debug_select(10);
+    for _ in 0..5 {
+        press(app, 10);
+    }
+    check(chip().regs[0x48] == 0x8000 | (49 << 4) | 10, "RX DAC gain 15 to 10");
+    txlab::debug_select(11);
+    press(app, 10);
+    check(
+        chip().regs[0x10] == 0x007A && chip().regs[0x13] == 0x03BE && chip().regs[0x49] == 0x2A38 && chip().regs[0x7B] == 0x8420,
+        "AGC table switched to stock"
+    );
     shot("txlab_2_changed");
+    // The firmware rewrites the level whenever the squelch opens or closes.
+    chip().regs[0x48] = 0x8000 | (50 << 4) | 15;
+    run(app, 1);
+    check(chip().regs[0x48] == 0x8000 | (49 << 4) | 10, "after the squelch moves the app's level is back");
 
     // A key-up: the firmware rewrites the mic register and, back on receive, 0x2B.
     sim().transmitting = true;
@@ -2522,7 +2570,13 @@ fn test_txlab() {
     press(app, 0);
     check(chip().regs[0x40] == 0x3516, "0 puts one setting back");
     press(app, 12);
-    check(chip().regs[0x2B] == 0x0300 && chip().regs[0x74] == 0xF50B, "Menu puts them all back");
+    check(
+        chip().regs[0x2B] == 0x0300
+            && chip().regs[0x74] == 0xF50B
+            && chip().regs[0x48] == 0x8000 | (50 << 4) | 15
+            && chip().regs[0x10] == 0x0318,
+        "Menu puts them all back"
+    );
     press(app, 11);
     check(press(app, 13), "Exit leaves");
     check(chip().regs == before, "every register as found");

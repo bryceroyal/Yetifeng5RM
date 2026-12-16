@@ -1,6 +1,9 @@
 //! TX LAB: change the RF chip's transmit-audio settings live, then key up with PTT
 //! and have someone listen, to find what fixes muffled transmit audio.
 //!
+//! The last two rows set the receive audio level, to find what stops loud audio
+//! from sounding harsh.
+//!
 //! Nothing here is saved. Leaving puts every register back as found. Like TEXT, the
 //! app talks to the chip over the firmware driver's three GPIO pins, since the
 //! firmware has no calls for these registers. The firmware rewrites some of them on
@@ -135,6 +138,17 @@ const R_DEV: u8 = 0x40;
 const R_TX3K: u8 = 0x74;
 const R_MIC: u8 = 0x7D;
 const R_DC: u8 = 0x7E;
+/// REG 0x48: receive audio level. Bits 9:4 the calibrated AF level (0-63; the
+/// firmware writes the factory calibration byte here), bits 3:0 the DAC gain
+/// (the firmware always writes 15, the most).
+const R_VOL: u8 = 0x48;
+/// Receiver gain (AGC) table: REG 0x13, 0x12, 0x11, 0x10 are its gain steps
+/// from most to least, 0x14, 0x49 and 0x7B its thresholds.
+const AGC_REGS: [u8; 7] = [0x13, 0x12, 0x11, 0x10, 0x14, 0x49, 0x7B];
+/// What the stock 5RH (FD6818) firmware V0.13 writes to `AGC_REGS` at start-up.
+/// This firmware's own table is much hotter at the low-gain end, the steps a
+/// strong nearby station uses.
+const AGC_STOCK: [u16; 7] = [0x03BE, 0x037B, 0x027B, 0x007A, 0x0019, 0x2A38, 0x8420];
 
 /// REG 0x2B: each bit turns a filter off. TX: 0 pre-emphasis, 1 low-pass, 2 300 Hz
 /// high-pass. RX: 8 de-emphasis, 9 3 kHz low-pass.
@@ -163,9 +177,12 @@ enum Row {
     MicDc,
     Deemph,
     RxLpf,
+    RxLevel,
+    RxDac,
+    RxAgc,
 }
 
-const ROWS: [Row; 9] = [
+const ROWS: [Row; 12] = [
     Row::Mic,
     Row::Dev,
     Row::Pre,
@@ -175,6 +192,9 @@ const ROWS: [Row; 9] = [
     Row::MicDc,
     Row::Deemph,
     Row::RxLpf,
+    Row::RxLevel,
+    Row::RxDac,
+    Row::RxAgc,
 ];
 
 #[derive(Clone, Copy)]
@@ -188,13 +208,16 @@ struct Values {
     mic_dc: u8,   // REG 0x7E bits 5:3
     deemph: bool,
     rx_lpf: bool,
+    rx_level: u8, // REG 0x48 bits 9:4
+    rx_dac: u8,   // REG 0x48 bits 3:0
+    agc_stock: bool, // on = stock AGC table, off = the firmware's
 }
 
 struct State {
     sel: usize,
     now: Values,
     found: Values,
-    saved: [u16; 5],
+    saved: [u16; 13],
     since_check: u32,
     was_tx: bool,
     refused: bool,
@@ -205,7 +228,7 @@ static mut STATE: State = State {
     sel: 0,
     now: ZERO,
     found: ZERO,
-    saved: [0; 5],
+    saved: [0; 13],
     since_check: 0,
     was_tx: false,
     refused: false,
@@ -222,9 +245,17 @@ const ZERO: Values = Values {
     mic_dc: 0,
     deemph: false,
     rx_lpf: false,
+    rx_level: 0,
+    rx_dac: 0,
+    agc_stock: false,
 };
 
-const SAVED_REGS: [u8; 5] = [R_FILTER, R_DEV, R_TX3K, R_MIC, R_DC];
+const SAVED_REGS: [u8; 13] = [
+    R_FILTER, R_DEV, R_TX3K, R_MIC, R_DC, R_VOL,
+    AGC_REGS[0], AGC_REGS[1], AGC_REGS[2], AGC_REGS[3], AGC_REGS[4], AGC_REGS[5], AGC_REGS[6],
+];
+/// Where `AGC_REGS` start in `SAVED_REGS`.
+const AGC_SAVED: usize = 6;
 
 fn st() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
@@ -262,7 +293,7 @@ fn enter(api: &Api) -> AppResult {
     for (slot, &reg) in s.saved.iter_mut().zip(SAVED_REGS.iter()) {
         *slot = bus::read(reg);
     }
-    let [filter, dev, tx3k, mic, dc] = s.saved;
+    let [filter, dev, tx3k, mic, dc, vol, ..] = s.saved;
     s.found = Values {
         mic: (mic & 0x7F) as u8,
         dev: dev & 0x0FFF,
@@ -273,6 +304,9 @@ fn enter(api: &Api) -> AppResult {
         mic_dc: ((dc >> 3) & 7) as u8,
         deemph: filter & OFF_DEEMPH == 0,
         rx_lpf: filter & OFF_RX_LPF == 0,
+        rx_level: ((vol >> 4) & 0x3F) as u8,
+        rx_dac: (vol & 0x0F) as u8,
+        agc_stock: false,
     };
     // The firmware only writes the mic register on key-up, with the MIC GAIN
     // setting; before the first key-up it still holds the start-up value.
@@ -318,6 +352,13 @@ fn apply() {
     ensure(R_TX3K, 0xFFFF, TX3K[v.tx3k as usize]);
     ensure(R_MIC, 0x007F, v.mic as u16);
     ensure(R_DC, 0x0038, (v.mic_dc as u16) << 3);
+    // The firmware rewrites this one each time the squelch opens or closes;
+    // the 20 ms check puts the app's value back.
+    ensure(R_VOL, 0x03FF, (v.rx_level as u16) << 4 | v.rx_dac as u16);
+    let firmware = &st().saved[AGC_SAVED..];
+    for i in 0..AGC_REGS.len() {
+        ensure(AGC_REGS[i], 0xFFFF, if v.agc_stock { AGC_STOCK[i] } else { firmware[i] });
+    }
 }
 
 fn restore() {
@@ -378,6 +419,9 @@ fn step(v: &mut Values, row: Row, up: bool) {
         Row::MicDc => num(&mut v.mic_dc, 1, 0, 7, up),
         Row::Deemph => v.deemph = !v.deemph,
         Row::RxLpf => v.rx_lpf = !v.rx_lpf,
+        Row::RxLevel => num(&mut v.rx_level, 1, 0, 63, up),
+        Row::RxDac => num(&mut v.rx_dac, 1, 0, 15, up),
+        Row::RxAgc => v.agc_stock = !v.agc_stock,
     }
 }
 
@@ -394,6 +438,9 @@ fn reset_row(s: &mut State, row: Row) {
         Row::MicDc => v.mic_dc = f.mic_dc,
         Row::Deemph => v.deemph = f.deemph,
         Row::RxLpf => v.rx_lpf = f.rx_lpf,
+        Row::RxLevel => v.rx_level = f.rx_level,
+        Row::RxDac => v.rx_dac = f.rx_dac,
+        Row::RxAgc => v.agc_stock = f.agc_stock,
     }
 }
 
@@ -463,8 +510,8 @@ fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
     (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
 }
 
-const ROW_Y: i16 = 26;
-const ROW_H: i16 = 10;
+const ROW_Y: i16 = 24;
+const ROW_H: i16 = 8; // 12 rows of the 8-pixel font between the header and the hint
 const VALUE_X: i16 = 100;
 
 fn label(row: Row) -> &'static [u8] {
@@ -478,6 +525,9 @@ fn label(row: Row) -> &'static [u8] {
         Row::MicDc => b"MIC DC FILTER",
         Row::Deemph => b"RX DE-EMPH",
         Row::RxLpf => b"RX LOW-PASS",
+        Row::RxLevel => b"RX AF LEVEL",
+        Row::RxDac => b"RX DAC GAIN",
+        Row::RxAgc => b"RX AGC TABLE",
     }
 }
 
@@ -497,6 +547,9 @@ fn value(row: Row, v: &Values, b: &mut Buf) {
         Row::MicDc => b.u(v.mic_dc as u32),
         Row::Deemph => b.on_off(v.deemph),
         Row::RxLpf => b.on_off(v.rx_lpf),
+        Row::RxLevel => b.u(v.rx_level as u32),
+        Row::RxDac => b.u(v.rx_dac as u32),
+        Row::RxAgc => b.s(if v.agc_stock { b"STOCK" } else { b"FW" }),
     }
 }
 
@@ -530,11 +583,11 @@ fn draw(api: &Api) -> AppResult {
         let y = ROW_Y + i as i16 * ROW_H;
         let bg = if i == s.sel { SELECT_BG } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, ROW_H as u16, bg);
-        text(api, 4, y + 1, label(row), WHITE, bg, F5);
+        text(api, 4, y, label(row), WHITE, bg, F5);
         let mut b = Buf::new();
         value(row, &s.now, &mut b);
         let fg = if changed(row, &s.now, &s.found) { YELLOW } else { GREEN };
-        text(api, VALUE_X, y + 1, &b.b[..b.n], fg, bg, F5);
+        text(api, VALUE_X, y, &b.b[..b.n], fg, bg, F5);
     }
 
     let hint: &[u8] = if s.refused {
@@ -542,7 +595,7 @@ fn draw(api: &Api) -> AppResult {
     } else {
         b"*/# CHANGE 0 UNDO MENU ALL"
     };
-    text(api, 4, 118, hint, if s.refused { RED } else { GRAY }, BLACK, F5);
+    text(api, 4, 120, hint, if s.refused { RED } else { GRAY }, BLACK, F5);
     AppResult::Continue
 }
 
