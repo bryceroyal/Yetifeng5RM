@@ -100,7 +100,8 @@ its main screen, pick where to start:
 | **Open a file** | Reopen a list you saved, or a backup made while writing |
 
 The page lists your channels under each band. A **band** is a set of channels, like Weather or Air:
-on the radio, press **Band** to pick one, then hold **#** to scan it. `ALL` is always there.
+on the radio, press **Search (green key)** to open the Band menu and pick one, then hold **#** to scan
+it. `ALL` is always there.
 
 - **Make a band:** click **New band**, and give it a name for the Band menu and a short name for the
   main screen. The radio holds up to 16.
@@ -145,6 +146,9 @@ radio came with. Writing them doesn't touch your channels.
   scramble groups 1 to 8. This chip doesn't scramble what it transmits, so it gives you no privacy.
 - **CALL button:** set to `TEXT` under `KEYS` → `S1-SH`. If yours doesn't open `TEXT` after flashing,
   set it there.
+- **Search (green key):** `KEYS` → `SRCH-SH` and `SRCH-LG` set what a short and a long press do. The
+  default short press, `BANDS`, opens the Band menu. If you give it something else, set `BANDS` on
+  another key, or the radio has no way to change band.
 
 ## Using TEXT
 
@@ -162,13 +166,13 @@ yours, you hear the reverse (`BEE boo`). Messages never get a roger tone.
 | **Exit** | Delete a letter; stops retries while sending; closes the app when nothing is typed |
 | Hold **Exit** | Close the app |
 | **Up / Down** | Scroll saved messages |
-| **VFO/MR** | Open the quick messages (see below) |
-| **Band** | Send a numbered test ping |
+| **VFO/MR (orange key)** | Open the quick messages (see below) |
+| **Search (green key)** | Send a numbered test ping |
 | Hold **\*** | Lock or unlock the keys, as on the main screen |
-| **A/B** | Switch between low (default) and high power |
+| **A/B (blue key)** | Switch between low (default) and high power |
 | Hold **#** twice | Erase all saved messages |
 
-**Quick messages:** press **VFO/MR** for a list of ten ready-made messages. Pick one with **Up/Down**
+**Quick messages:** press **VFO/MR (orange key)** for a list of ten ready-made messages. Pick one with **Up/Down**
 or its number key (**0** is the tenth), then press **Menu** to send it. **#** copies it into the
 typing box instead, so you can add to it first, and **Exit** or **VFO/MR** closes the list. The radio
 comes with these, which you can change from the PC (see [Programming channels](#programming-channels)):

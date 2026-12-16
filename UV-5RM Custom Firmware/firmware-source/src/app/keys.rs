@@ -131,8 +131,7 @@ fn dispatch_standby(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
                         enter_app_menu(app);
                     }
                 }
-                KeyId::Band => modes::open_menu(app),
-                KeyId::Side1 | KeyId::Side2 => {
+                KeyId::Band | KeyId::Side1 | KeyId::Side2 => {
                     let func = keyfn::from_u8(short_function(app, ev.key));
                     keyfn::invoke(app, syst, func);
                 }

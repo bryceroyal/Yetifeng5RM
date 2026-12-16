@@ -564,7 +564,7 @@ impl Settings {
         side1_long: 0,  // None
         side2_short: 8, // Flashlight (physical flashlight button)
         side2_long: 0,  // None
-        band_short: 6,  // Scan (physical "SCAN" button)
+        band_short: 9,  // Band menu (the green Search key)
         band_long: 0,   // None
         band_lock: 1,
         boot_display_mode: 2,

@@ -1,4 +1,4 @@
-use super::{modes, App, ChVfoMode, Mode, MAX_CHANNEL_NUM};
+use super::{keyfn, modes, App, ChVfoMode, Mode, MAX_CHANNEL_NUM};
 use crate::device::keypad::{KeyEvent, KeyEventKind, KeyId};
 use crate::device::radio::FreqRanges;
 use cortex_m::peripheral::SYST;
@@ -216,9 +216,14 @@ pub(super) fn dispatch(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
             app.scan.up = false;
             hop(app, syst);
         }
+        // The Search (green) key stops the scan, then does its BND-SH function,
+        // unless that is Scan, which would only start it again.
         (KeyEventKind::Single, KeyId::Band) => {
             exit(app, syst);
-            modes::open_menu(app);
+            let func = keyfn::from_u8(app.settings.band_short);
+            if func != keyfn::KeyFunction::Scan {
+                keyfn::invoke(app, syst, func);
+            }
         }
         (KeyEventKind::Long, KeyId::Pound)
         | (KeyEventKind::Single, KeyId::Exit)
