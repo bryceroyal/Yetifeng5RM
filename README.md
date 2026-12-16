@@ -69,7 +69,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e76b5a605732f523
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e42dfbfeaa2e34d9
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -211,14 +211,24 @@ You're responsible for what you transmit.
 
 ## Building from source
 
-`firmware-source` is the complete source of the provided firmware and apps; the firmware and `TEXT`
-were confirmed to rebuild byte for byte. It needs [Rust](https://rustup.rs) and the target in its
-`rust-toolchain.toml`. Use a short `--target-dir`, because long paths break linking on Windows.
+`firmware-source` is the complete source of the firmware and apps. It needs
+[Rust](https://rustup.rs); build from inside `firmware-source`, because that is where
+`rust-toolchain.toml` adds the ARM target (from anywhere else the build fails with "can't find crate
+for `core`"). Use a short `--target-dir`, because long paths break linking on Windows.
 
 ```
-cargo build --release --manifest-path firmware-source/Cargo.toml --config firmware-source/.cargo/config.toml --target-dir C:/t/fw
-py source-changes/elf2bin.py C:/t/fw/thumbv7em-none-eabi/release/bf5rh-fw fw.bin
+cd firmware-source
+cargo build --release --target-dir C:/t/fw
+py ../source-changes/elf2bin.py C:/t/fw/thumbv7em-none-eabi/release/bf5rh-fw ../fw.bin
+cd ..
+py source-changes/wrap_bf.py fw.bin my_build.BF FACTORY_FOLDER
 ```
+
+`wrap_bf.py` checks its encryption against factory images before wrapping: `FACTORY_FOLDER` is a copy
+of the `factory_firmware` folder from
+[amoxu/Baofeng-UV-5RM-5RH-RE](https://github.com/amoxu/Baofeng-UV-5RM-5RH-RE). Those images are only
+for that check; never flash them. A build won't match a released `.BF` byte for byte unless it uses
+the same compiler: rebuilds with Rust 1.98 to 1.100 all came out different.
 
 To fit the new features, the firmware turns seven app calls that none of the included apps use into
 stubs: RF gain read and adjust, mic level, monitor, tone off, and the satellite apps' clock. They're
@@ -234,7 +244,7 @@ them with the programming port's satellite-table command and reads them back wit
 so they need no firmware change. To fit them in its 8 KB, `textapp` uses its own small byte-copy
 routines in place of the library's faster but much larger ones.
 
-`source-changes` holds the patches against upstream and the PC tools. `build_channels_page.py`
+`source-changes` holds the PC tools. `build_channels_page.py`
 rebuilds `UV-5RM_Channels.html` from `channels_template.html`, taking its tone lists from the firmware. `source-changes/simulator` runs
 the apps against a simulated radio, with no hardware needed:
 
