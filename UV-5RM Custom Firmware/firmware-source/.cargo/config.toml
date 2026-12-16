@@ -4,4 +4,6 @@ target = "thumbv7em-none-eabi"
 [target.thumbv7em-none-eabi]
 rustflags = [
   "-C", "link-arg=-Tlink.x",
+  # Merge functions whose machine code is identical (about 120 bytes here).
+  "-C", "link-arg=--icf=all",
 ]

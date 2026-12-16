@@ -363,7 +363,11 @@ const REG_AF_FILTER: u8 = 0x2B;
 /// 0x0300 = disable Rx de-emphasis + Rx 3kHz LPF
 /// 0x0500 = disable Rx de-emphasis + Rx 300Hz HPF
 /// 0x0400 = disable Rx 300Hz HPF only
-const AF_FILTER_RX_VALUE: u16 = 0x0300;
+///
+/// Stock: de-emphasis was the one setting that clearly improved received
+/// audio on a real radio (less harsh, less hiss); the 3 kHz LPF made no
+/// audible difference either way.
+const AF_FILTER_RX_VALUE: u16 = 0x0000;
 
 /// REG 0x47: audio-out routing. Base value 0x6040 ORed with one of the
 /// state bitfields below -- confirmed against the *stock* K6/5RH firmware's
@@ -502,7 +506,13 @@ const DEVIATION_VALUE: u16 = 0x3516;
 /// Low 7 bits at 127: the loudest and clearest of the levels compared by ear
 /// on a real radio. They don't act as a simple volume: 63 was quieter than 40.
 const MIC_SENS_VALUE: u16 = 0xE97F;
-const DAC_GAIN: u16 = 15;
+/// RX audio DAC gain (REG 0x48 bits 3:0, 0-15) and how far below the
+/// calibrated AF level (bits 9:4) received audio is set. Stock uses 15 and
+/// the calibrated level as is; on the UV-5RM's small speaker that distorts
+/// from about 30% on the volume knob. 10 and 20 below (calibrated 50 becomes
+/// 30) were picked by ear to keep most of the knob clean.
+const DAC_GAIN: u16 = 10;
+const RX_LEVEL_BELOW_CAL: u8 = 20;
 
 pub struct Fd6818<'a> {
     gpioa: &'a pac::Gpioa,
@@ -1045,11 +1055,12 @@ impl<'a> Fd6818<'a> {
         } else if modulation == Modulation::Am {
             AM_VOLUME_FIXED
         } else {
-            let vol = (if wide {
+            let vol = ((if wide {
                 self.vol_wideband
             } else {
                 self.vol_narrowband
-            } & 0x3F) as u16;
+            } & 0x3F)
+                .saturating_sub(RX_LEVEL_BELOW_CAL)) as u16;
             0x8000 | (vol << 4) | DAC_GAIN
         };
         self.write_reg(syst, REG_VOLUME, vol_reg);

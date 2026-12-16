@@ -414,19 +414,17 @@ impl<'a> Radio<'a> {
 
     // ADC
 
-    const MIC_MUTE_SETTLE_US: u32 = 500;
-
-    pub fn read_mic_level(&mut self, syst: &mut SYST) -> u8 {
-        let was_on = self.speaker_on;
-        if was_on {
-            self.set_speaker(false);
-            delay::us(syst, Self::MIC_MUTE_SETTLE_US);
+    /// Mic level for VOX and the TX meter. Reads 0 while the speaker is on:
+    /// the main loop calls this every few milliseconds, and switching the
+    /// amplifier off for a clean reading chopped received audio into a
+    /// steady clicking that got louder with the volume. Neither user needs
+    /// it then: VOX ignores the mic while receiving, and the speaker is off
+    /// during TX.
+    pub fn read_mic_level(&mut self, _syst: &mut SYST) -> u8 {
+        if self.speaker_on {
+            return 0;
         }
-        let level = (self.adc.read_channel(VOX_ADC_CHANNEL) >> 4) as u8;
-        if was_on {
-            self.set_speaker(true);
-        }
-        level
+        (self.adc.read_channel(VOX_ADC_CHANNEL) >> 4) as u8
     }
 
     pub fn read_battery_raw(&mut self) -> u16 {

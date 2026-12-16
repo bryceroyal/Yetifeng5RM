@@ -28,13 +28,24 @@ pub(crate) fn draw_backdrop<D>(
 ) where
     D: DrawTarget<Color = Rgb565>,
 {
-    let mut line = [0u8; LINE_BYTES];
+    let mut px = [Rgb565::BLACK; SCREEN_W as usize];
     for row in y..y + h {
-        read(BOOT_LOGO_ADDR + row as u32 * LINE_BYTES as u32, &mut line);
+        backdrop_line(read, row, &mut px);
         let area = Rectangle::new(Point::new(0, row), Size::new(SCREEN_W as u32, 1));
-        let pixels = line.chunks_exact(2).map(|b| {
-            Rgb565::from(RawU16::new(dim(u16::from_le_bytes([b[0], b[1]]))))
-        });
-        lcd.fill_contiguous(&area, pixels).ok();
+        lcd.fill_contiguous(&area, px.iter().copied()).ok();
+    }
+}
+
+/// One line of the dimmed skull, for callers that draw on top of it before
+/// sending the line to the screen.
+pub(crate) fn backdrop_line(
+    read: &mut dyn FnMut(u32, &mut [u8]),
+    row: i32,
+    px: &mut [Rgb565; SCREEN_W as usize],
+) {
+    let mut line = [0u8; LINE_BYTES];
+    read(BOOT_LOGO_ADDR + row as u32 * LINE_BYTES as u32, &mut line);
+    for (p, b) in px.iter_mut().zip(line.chunks_exact(2)) {
+        *p = Rgb565::from(RawU16::new(dim(u16::from_le_bytes([b[0], b[1]]))));
     }
 }

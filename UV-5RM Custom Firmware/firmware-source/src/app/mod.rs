@@ -488,6 +488,13 @@ impl<'a> App<'a> {
         self.apply_watching_to_radio(syst);
     }
 
+    /// Tunes the receiver to the master side. `new` only loads the config, so
+    /// without this the chip stays untuned after power-on until something else
+    /// (a key, a menu, a power-save wake) happens to call `enter_rx`.
+    pub fn start_receiving(&mut self, syst: &mut SYST) {
+        self.sync_watching_to_master(syst);
+    }
+
     fn note_power_save_activity(&mut self, syst: &mut SYST) {
         if self.ps_asleep {
             self.radio.enter_rx(syst);

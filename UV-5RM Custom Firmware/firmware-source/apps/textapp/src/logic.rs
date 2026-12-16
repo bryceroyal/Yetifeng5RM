@@ -175,6 +175,7 @@ const CTRL_TX_ON: u16 = 1 << 11;
 const CTRL_RX: u16 = 1 << 3; // 4-byte sync
 const CTRL_TX: u16 = (15 << 4) | CTRL_RX; // plus the longest preamble
 
+const RX_FILTER_DATA: u16 = 0x0300;
 const SAVED_REGS: [u8; 10] = [
     R_FSK, R_CTRL, R_SYNC1, R_SYNC2, R_CRC, R_SIZE, R_THRESH, R_GAIN, R_BAUD, R_FILTER,
 ];
@@ -216,12 +217,24 @@ const REPLY_DELAY_100US: u32 = 2_500;
 /// sender time to start listening. A carrier already up when a receiver starts listening
 /// decoded badly in testing.
 const QUIET_100US: u32 = 1_500;
-/// RSSI reading that counts as someone on the channel. Idle reads about -110 dBm here and
-/// the other radio about -70 a few feet away; this is about -98. A weaker signal goes
-/// unnoticed, which at worst means the collision this is meant to avoid.
-const BUSY_RAW: u16 = 72;
-/// If the channel stays busy this long, a reply is dropped, since the sender will ask
-/// again, and a retry goes anyway, so a stuck carrier can't hold the tries up forever.
+/// How far above the radio's own idle reading counts as someone on the channel, in dB.
+/// The idle reading is learnt as the app runs, since it differs by radio and band: a
+/// fixed -98 dBm worked on one radio, but on others idle noise crossed it so often that
+/// the channel never read quiet. The other radio a few feet away reads about 40 dB above
+/// idle. A weaker signal goes unnoticed, which at worst means the collision this is
+/// meant to avoid.
+const BUSY_MARGIN: u16 = 10;
+/// Where the idle level starts: -100 dBm. Readings below this plus the margin pull the
+/// level to the radio's own within a few dozen ticks. Starting from a fixed guess rather
+/// than a reading means a carrier already up when the app opens still counts as busy.
+const IDLE_START: u16 = 70;
+/// While the channel reads busy, the idle level still creeps up 1 dB this often, so a
+/// radio whose idle sits above the start plus the margin learns it in the end.
+const IDLE_RISE_100US: u32 = 5_000;
+/// If the channel stays busy this long, a reply or a retry goes anyway, so a stuck
+/// carrier, or a radio whose idle reading wanders more than `BUSY_MARGIN`, can't hold them up
+/// forever. Replies used to be dropped here instead; on a radio that never read quiet
+/// that meant it never answered at all.
 const REPLY_GIVE_UP_100US: u32 = 30_000;
 const RETRY_GIVE_UP_100US: u32 = 50_000;
 /// After a transmission ends: the reply's delay, a packet on the air and some margin.
@@ -344,6 +357,9 @@ struct State {
     tries: u8,
     retry_at: u32,
     last_busy: u32,
+    /// Idle RSSI times 16, averaged over readings that weren't a signal.
+    idle16: u16,
+    idle_rise: u32,
     reply_due: bool,
     reply_at: u32,
     reply_to: u8,
@@ -420,6 +436,8 @@ const ZEROED: State = State {
     tries: 0,
     retry_at: 0,
     last_busy: 0,
+    idle16: 0,
+    idle_rise: 0,
     reply_due: false,
     reply_at: 0,
     reply_to: 0,
@@ -484,6 +502,7 @@ fn enter(api: &Api) -> AppResult {
 
     let t = (api.uptime_100us)();
     s.last_busy = t;
+    s.idle16 = IDLE_START << 4;
     s.me = (t ^ (t >> 8) ^ (t >> 16)) as u8;
     s.next_id = (t >> 3) as u8;
     for (slot, &reg) in s.saved.iter_mut().zip(SAVED_REGS.iter()) {
@@ -527,6 +546,9 @@ fn rx_restart() {
 }
 
 fn modem_rx(s: &mut State) {
+    // RX de-emphasis and the 3 kHz low-pass off, as when the modem was tuned. The
+    // firmware now leaves them on for voice; leaving the app restores its setting.
+    bus::write(R_FILTER, RX_FILTER_DATA);
     modem_common(RX_SIZE);
     bus::write(R_THRESH, (64 << 3) | 1);
     bus::write(R_IRQ_EN, IRQ_RX_DONE | IRQ_WORD | IRQ_SYNC);
@@ -982,8 +1004,17 @@ fn tick(api: &Api, dt: u32) -> AppResult {
             s.join_active = false;
         }
     }
-    if (api.read_rssi)() >= BUSY_RAW {
+    let r = (api.read_rssi)();
+    if r < (s.idle16 >> 4) + BUSY_MARGIN {
+        // Moves the average a sixteenth of the way to this reading.
+        s.idle16 = s.idle16 - (s.idle16 >> 4) + r;
+    } else {
         s.last_busy = (api.uptime_100us)();
+        s.idle_rise += dt;
+        if s.idle_rise >= IDLE_RISE_100US {
+            s.idle_rise = 0;
+            s.idle16 += 16;
+        }
     }
     poll_modem(api, s);
     if s.chime_due != 0 {
@@ -996,13 +1027,11 @@ fn tick(api: &Api, dt: u32) -> AppResult {
     let quiet = is_due(api, s.last_busy.wrapping_add(QUIET_100US));
     if s.reply_due {
         // A reply goes first, whatever else is waiting.
-        if is_due(api, s.reply_at) {
-            if quiet {
-                s.reply_due = false;
-                send_reply(api, s);
-            } else if is_due(api, s.reply_at.wrapping_add(REPLY_GIVE_UP_100US)) {
-                s.reply_due = false;
-            }
+        if is_due(api, s.reply_at)
+            && (quiet || is_due(api, s.reply_at.wrapping_add(REPLY_GIVE_UP_100US)))
+        {
+            s.reply_due = false;
+            send_reply(api, s);
         }
     } else if s.pending
         && is_due(api, s.retry_at)
