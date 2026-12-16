@@ -60,13 +60,18 @@ impl<const N: usize> TextBuf<N> {
     }
 }
 
+/// One shared copy of the append for every `TextBuf` size; a generic body
+/// would be compiled again for each `N` the firmware uses.
+#[inline(never)]
+fn text_push(buf: &mut [u8], len: &mut usize, bytes: &[u8]) {
+    let n = bytes.len().min(buf.len() - *len);
+    buf[*len..*len + n].copy_from_slice(&bytes[..n]);
+    *len += n;
+}
+
 impl<const N: usize> core::fmt::Write for TextBuf<N> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let bytes = s.as_bytes();
-        let space = N - self.len;
-        let n = bytes.len().min(space);
-        self.buf[self.len..self.len + n].copy_from_slice(&bytes[..n]);
-        self.len += n;
+        text_push(&mut self.buf, &mut self.len, s.as_bytes());
         Ok(())
     }
 }
