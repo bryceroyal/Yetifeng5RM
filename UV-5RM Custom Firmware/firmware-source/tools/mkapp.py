@@ -128,10 +128,18 @@ def entry_address(elf: Path) -> int:
     sys.exit(f"[ERR] {elf} missing app_entry")
 
 
-def bss_size(elf: Path) -> int:
-    out = run(["rust-size", str(elf)]).stdout
-    lines = [l for l in out.splitlines() if l.strip()]
-    return int(lines[-1].split()[2])
+def bss_len_after(elf: Path, image_end: int) -> int:
+    """Bytes the loader must clear after the image. It clears straight after the
+    image, but .bss starts at the next aligned address, so count from the image's
+    end to the end of .bss; .bss's own size misses the gap and leaves its last
+    bytes holding the previous run's values."""
+    out = run(["rust-size", "-A", str(elf)]).stdout
+    end = 0
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0].startswith(".bss"):
+            end = max(end, int(parts[2]) + int(parts[1]))
+    return max(0, end - image_end)
 
 
 def build_segment(app_dir: Path, out_dir: Path) -> dict:
@@ -153,7 +161,7 @@ def build_segment(app_dir: Path, out_dir: Path) -> dict:
         "dir": app_dir,
         "image": image_bytes,
         "image_len": len(image_bytes),
-        "bss_len": bss_size(elf),
+        "bss_len": bss_len_after(elf, origin + len(image_bytes)),
         "entry_off": entry_off,
         "crc32": zlib.crc32(image_bytes) & 0xFFFFFFFF,
     }
