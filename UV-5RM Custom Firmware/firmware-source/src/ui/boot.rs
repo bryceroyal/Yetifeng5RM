@@ -215,22 +215,59 @@ pub const LOGO_CHUNK_ROWS: u16 = 4;
 pub const LOGO_CHUNK_BYTES: usize =
     flash_map::BOOT_LOGO_WIDTH as usize * LOGO_CHUNK_ROWS as usize * 2;
 
-/// A band of grey TV snow across the screen; `seed` is a xorshift state.
-pub fn draw_snow<D>(lcd: &mut D, y0: u16, rows: u16, seed: &mut u32)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let area = Rectangle::new(
-        Point::new(0, y0 as i32),
-        Size::new(flash_map::BOOT_LOGO_WIDTH as u32, rows as u32),
-    );
-    let n = flash_map::BOOT_LOGO_WIDTH as u32 * rows as u32;
-    let pixels = (0..n).map(|_| {
-        // 5-bit grey into all three channels: v << 11 | v << 6 | v.
-        let v = (next_random(seed) >> 27) as u16;
-        Rgb565::from(RawU16::new(v * 0x0841))
-    });
-    lcd.fill_contiguous(&area, pixels).ok();
+/// Snowflakes falling over the boot logo.
+pub const FLAKES: usize = 40;
+
+#[derive(Clone, Copy)]
+pub struct Flake {
+    pub x: u16,
+    /// Height in quarter pixels.
+    y4: u16,
+    /// Quarter pixels a frame; the faster ones are nearer, so bigger and brighter.
+    speed: u16,
+}
+
+impl Flake {
+    /// A new flake: anywhere on screen at the start, at the top after one falls off.
+    pub fn spawn(seed: &mut u32, anywhere: bool) -> Flake {
+        let r = next_random(seed);
+        Flake {
+            x: (r % (flash_map::BOOT_LOGO_WIDTH as u32 - 1)) as u16,
+            y4: if anywhere { ((r >> 16) % ((flash_map::BOOT_LOGO_HEIGHT as u32 - 2) * 4)) as u16 } else { 0 },
+            speed: 3 + ((r >> 8) & 7) as u16,
+        }
+    }
+
+    pub fn y(&self) -> u16 {
+        self.y4 / 4
+    }
+
+    pub fn size(&self) -> u16 {
+        if self.speed >= 8 { 2 } else { 1 }
+    }
+
+    /// Moves down one frame, now and then a pixel sideways, and starts again at
+    /// the top once it reaches the bottom.
+    pub fn fall(&mut self, seed: &mut u32) {
+        let r = next_random(seed);
+        self.y4 += self.speed;
+        if r & 7 == 0 && self.x > 0 {
+            self.x -= 1;
+        } else if r & 7 == 1 && self.x < flash_map::BOOT_LOGO_WIDTH - 2 {
+            self.x += 1;
+        }
+        if self.y() + self.size() > flash_map::BOOT_LOGO_HEIGHT {
+            *self = Flake::spawn(seed, false);
+        }
+    }
+
+    pub fn draw<D>(&self, lcd: &mut D)
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        let color = if self.size() == 2 { FG } else { Rgb565::new(20, 44, 26) };
+        fill(lcd, self.x as i32, self.y() as i32, self.size() as i32, self.size() as i32, color);
+    }
 }
 
 pub fn next_random(seed: &mut u32) -> u32 {
@@ -246,11 +283,19 @@ pub fn draw_logo_chunk<D>(lcd: &mut D, y0: u16, chunk: &[u8])
 where
     D: DrawTarget<Color = Rgb565>,
 {
+    draw_logo_rect(lcd, 0, y0, flash_map::BOOT_LOGO_WIDTH, LOGO_CHUNK_ROWS, chunk);
+}
+
+/// Paints `w` by `h` logo pixels at `x`, `y` from their stored bytes, row by row.
+pub fn draw_logo_rect<D>(lcd: &mut D, x: u16, y: u16, w: u16, h: u16, bytes: &[u8])
+where
+    D: DrawTarget<Color = Rgb565>,
+{
     let area = Rectangle::new(
-        Point::new(0, y0 as i32),
-        Size::new(flash_map::BOOT_LOGO_WIDTH as u32, LOGO_CHUNK_ROWS as u32),
+        Point::new(x as i32, y as i32),
+        Size::new(w as u32, h as u32),
     );
-    let pixels = chunk
+    let pixels = bytes
         .chunks_exact(2)
         .map(|b| Rgb565::from(RawU16::new(u16::from_le_bytes([b[0], b[1]]))));
     lcd.fill_contiguous(&area, pixels).ok();
