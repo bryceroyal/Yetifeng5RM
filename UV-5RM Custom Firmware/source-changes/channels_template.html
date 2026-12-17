@@ -1632,7 +1632,7 @@ async function readThemes() {
       await link.end();
       return list;
     });
-    if (!list) { $("themesInfo").textContent = "This radio has no themes installed, so it uses its built-in amber phosphor. Pick or make some, then click Write to radio."; return; }
+    if (!list) { $("themesInfo").textContent = "This radio has no themes installed, so it uses its built-in Phosphor Amber colours. Pick or make some, then click Write to radio."; return; }
     themes = list; thSel = 0; fillThemeList();
     $("themesInfo").textContent = `Read ${list.length} themes from your radio.`;
   } catch (e) { $("themesInfo").textContent = ""; $("themesErr").textContent = describeError(e); }

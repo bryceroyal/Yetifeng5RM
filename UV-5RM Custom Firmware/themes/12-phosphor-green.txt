@@ -1,5 +1,5 @@
 # Green phosphor (P1), like an early monochrome terminal.
-name        GREEN PHOSPHOR
+name        PHOSPHOR GREEN
 background  000000
 text        2EC02E
 bright      66FF66

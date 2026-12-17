@@ -1,0 +1,21 @@
+# Halloween: pumpkin orange, slime green and witchy purple on black, with gray.
+name        HALLOWEEN
+background  0A0610
+text        FF8A1A   # pumpkin orange
+bright      9AFF3A   # slime green
+dim         9A6AD0   # purple
+line        3A2450
+list_text   D87010
+second      8A8A8A   # gray
+alert       FF2A2A
+red         FF2A2A
+green       9AFF3A
+gray        8A8A8A
+select_bg   6A2AA0   # purple
+select_text FFB060
+title_bg    FF7A00
+title_text  0A0610
+backdrop    3A1A5A
+meter_low   4A2A6A   # signal: purple up to orange, then green
+meter_high  FF8A1A
+meter_top   9AFF3A

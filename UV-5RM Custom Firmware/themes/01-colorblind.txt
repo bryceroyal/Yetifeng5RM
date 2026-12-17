@@ -1,0 +1,22 @@
+# Safe for red/green colour blindness: blue for good, orange for transmit and warnings,
+# yellow for highlights (Okabe-Ito colours). Nothing depends on telling red from green.
+name        COLORBLIND
+background  000000
+text        E0E0E0
+bright      F0E442   # yellow: highlights
+dim         8A8A8A
+line        303A48
+list_text   C8C8C8
+second      A0A0A0
+alert       FF9A1A   # orange: TX, warnings
+red         E07A00
+green       56B4E9   # sky blue: battery, good
+gray        8A8A8A
+select_bg   0072B2   # blue
+select_text FFFFFF
+title_bg    1A1A1A
+title_text  F0E442
+backdrop    1A3550
+meter_low   0A3A5A   # signal: dark blue up to sky blue, then yellow
+meter_high  56B4E9
+meter_top   F0E442
