@@ -17,14 +17,14 @@ const KEY_SIDE2: u8 = 20;
 const F5: u8 = 0; // 5x8
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GRID: u16 = 0x2124;
-const TRACE: u16 = 0x07E0; // bright green
-const PEAKLINE: u16 = 0x8400; // dim yellow
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GRID: u16 = 0x38E0;
+const TRACE: u16 = 0xCB60; // bright green
+const PEAKLINE: u16 = 0x8A40; // dim yellow
 const TRIGLINE: u16 = 0xF800; // red
-const MARKER: u16 = 0xFFE0; // yellow
-const CYAN: u16 = 0x07FF;
+const MARKER: u16 = 0xFD00; // yellow
+const CYAN: u16 = 0xCB60;
 
 const SCREEN_W: usize = 160;
 const HEADER_Y: i16 = 1;

@@ -7,7 +7,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::Text;
 
-const FG: Rgb565 = Rgb565::WHITE;
+const FG: Rgb565 = Rgb565::new(25, 27, 0);
 
 const HEADER_Y: i32 = 4;
 const HEADER_H: i32 = 26;

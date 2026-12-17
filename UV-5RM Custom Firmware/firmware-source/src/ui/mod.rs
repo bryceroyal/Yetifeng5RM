@@ -114,7 +114,7 @@ where
     Text::new(
         t.as_str(),
         Point::new(1, y + 8),
-        MonoTextStyle::new(&FONT_6X10, Rgb565::new(31, 63, 0)),
+        MonoTextStyle::new(&FONT_6X10, Rgb565::new(31, 40, 0)),
     )
     .draw(lcd)
     .ok();

@@ -6,21 +6,38 @@ use embedded_graphics::mono_font::{
     ascii::{FONT_5X8, FONT_6X10, FONT_9X18},
     MonoFont, MonoTextStyle,
 };
+use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
 const BG: Rgb565 = Rgb565::BLACK;
-const FG: Rgb565 = Rgb565::WHITE;
-const ACCENT: Rgb565 = Rgb565::new(24, 8, 4);
+const FG: Rgb565 = Rgb565::new(25, 27, 0);
+const ACCENT: Rgb565 = Rgb565::new(31, 40, 0); // 0xFD00
 const STATUS_BG: Rgb565 = Rgb565::BLACK;
-const AMBER: Rgb565 = Rgb565::new(31, 50, 0);
+const AMBER: Rgb565 = Rgb565::new(31, 40, 0);
 const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
-const GREEN: Rgb565 = Rgb565::new(0, 55, 6);
-const DIM: Rgb565 = Rgb565::new(13, 26, 13);
-const HAIR: Rgb565 = Rgb565::new(6, 12, 6);
-const SLAVE: Rgb565 = Rgb565::new(20, 40, 20);
+const GREEN: Rgb565 = Rgb565::new(31, 40, 0);
+/// Phosphor green, for the battery and the top of the signal meter.
+const PGREEN: Rgb565 = Rgb565::new(6, 63, 6);
+const GRAY: Rgb565 = Rgb565::new(14, 28, 14);
+/// Signal meter: dark amber up to bright amber, then on to phosphor green.
+const METER_RAMP: [u16; 13] = [0x6180, 0x71E0, 0x8240, 0x92A0, 0xAB00, 0xBB60, 0xCBC0, 0xDC40, 0xECA0, 0xFD00, 0xBDE2, 0x76E4, 0x37E6];
+const DIM: Rgb565 = Rgb565::new(17, 18, 0);
+const HAIR: Rgb565 = Rgb565::new(7, 7, 0);
+const SLAVE: Rgb565 = Rgb565::new(21, 21, 0);
+/// The selected side is drawn inverted: black text on bright amber.
+const INK: Rgb565 = Rgb565::BLACK;
+
+/// Background and text colour for side `i`.
+fn side_colors(app: &app::App, i: usize) -> (Rgb565, Option<Rgb565>) {
+    if i == app.master_index() {
+        (ACCENT, Some(INK))
+    } else {
+        (BG, None)
+    }
+}
 
 const MARGIN: i32 = 6;
 const RIGHT_MARGIN: i32 = 6;
@@ -92,6 +109,7 @@ enum RxStatusText {
 #[derive(Clone, Copy, PartialEq)]
 struct RxStatusState {
     text: RxStatusText,
+    master: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -516,12 +534,11 @@ fn draw_battery<D>(
         &FONT_5X8,
         icon_x - 4 - volts.len() as i32 * TINY_W,
         FONT_5X8.baseline as i32 + 2,
-        DIM,
+        GRAY,
     );
     let charge = match bars {
         0 | 1 => ALERT,
-        2 => AMBER,
-        _ => GREEN,
+        _ => PGREEN,
     };
     icons::draw_battery(lcd, icon_x, 1, bars, DIM, charge);
 }
@@ -571,17 +588,18 @@ fn draw_rx_status<D>(
         RxStatusText::None
     };
 
-    let state = RxStatusState { text: text_kind };
+    let state = RxStatusState { text: text_kind, master: is_master };
     if !force && *last == Some(state) {
         return;
     }
     *last = Some(state);
 
-    fill(lcd, CONTENT_X, top, LABEL_X - CONTENT_X, ROW1_H, BG);
+    let (bg, ink) = side_colors(app, i);
+    fill(lcd, CONTENT_X, top, LABEL_X - CONTENT_X, ROW1_H, bg);
     let (label, color) = match text_kind {
         RxStatusText::Tx => ("TX", ALERT),
-        RxStatusText::Rx => ("RX", GREEN),
-        RxStatusText::LastSignal => (">>", AMBER),
+        RxStatusText::Rx => ("RX", ink.unwrap_or(GREEN)),
+        RxStatusText::LastSignal => (">>", ink.unwrap_or(AMBER)),
         RxStatusText::None => return,
     };
     text(
@@ -598,7 +616,8 @@ fn draw_row1<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    fill(lcd, LABEL_X, top, SCREEN_W - LABEL_X, ROW1_H, BG);
+    let (bg, ink) = side_colors(app, i);
+    fill(lcd, LABEL_X, top, SCREEN_W - LABEL_X, ROW1_H, bg);
     let is_master = i == app.master_index();
     let baseline = top + FONT_6X10.baseline as i32 + 2;
 
@@ -606,7 +625,7 @@ where
         return;
     }
     if is_master && app.channel_input_len() > 0 {
-        draw_channel_number_input(lcd, app, baseline);
+        draw_channel_number_input(lcd, app, baseline, ink.unwrap_or(AMBER));
         return;
     }
 
@@ -622,7 +641,7 @@ where
         &FONT_6X10,
         LABEL_X,
         baseline,
-        if is_master { ACCENT } else { DIM },
+        ink.unwrap_or(DIM),
     );
 
     if app.channel_display_mode() == ChannelDisplayMode::Frequency {
@@ -634,7 +653,7 @@ where
                 name,
                 &FONT_5X8,
                 top + FONT_5X8.baseline as i32 + 3,
-                DIM,
+                ink.unwrap_or(DIM),
             );
         }
     }
@@ -645,14 +664,15 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     let y = top + ROW1_H;
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW2_H, BG);
+    let (bg, ink) = side_colors(app, i);
+    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW2_H, bg);
     let is_master = i == app.master_index();
     let transmitting_here = app.is_transmitting() && is_master;
     let baseline = y + FONT_9X18.baseline as i32 + 3;
     let channel_mode = app.side_is_channel_mode(i);
     let name = app.side_name_str(i);
     let has_name = channel_mode && !name.is_empty();
-    let fg = if is_master { FG } else { SLAVE };
+    let fg = ink.unwrap_or(SLAVE);
 
     let freq_hz = if transmitting_here {
         app.side_tx_freq_hz(i)
@@ -661,7 +681,7 @@ where
     };
 
     if is_master && app.freq_input_len() > 0 {
-        draw_freq_input(lcd, app, baseline);
+        draw_freq_input(lcd, app, baseline, ink.unwrap_or(AMBER));
     } else if !is_master && app.dtmf_dial_active() {
         draw_dtmf_dial_input(lcd, app, y + FONT_6X10.baseline as i32 + 5);
     } else {
@@ -693,9 +713,10 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     let y = top + ROW1_H + ROW2_H;
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW3_H, BG);
+    let (bg, ink) = side_colors(app, i);
+    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW3_H, bg);
     if i == app.master_index() || !app.dtmf_dial_active() {
-        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2);
+        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink);
     }
 }
 
@@ -731,7 +752,7 @@ pub(crate) fn draw_frequency<D>(
 }
 
 /// Mid-entry VFO frequency: `"xxx.x--"`
-fn draw_freq_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32)
+fn draw_freq_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -754,11 +775,11 @@ where
         &FONT_9X18,
         SCREEN_W - RIGHT_MARGIN - w,
         baseline_y,
-        AMBER,
+        color,
     );
 }
 
-fn draw_channel_number_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32)
+fn draw_channel_number_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -772,7 +793,7 @@ where
             write!(buf, "{}", app.freq_input_digit(pos + len - 3) as u32).ok();
         }
     }
-    text(lcd, buf.as_str(), &FONT_6X10, LABEL_X, baseline_y, AMBER);
+    text(lcd, buf.as_str(), &FONT_6X10, LABEL_X, baseline_y, color);
 }
 
 fn draw_dtmf_dial_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32)
@@ -814,7 +835,7 @@ fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
     }
 }
 
-fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32)
+fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -859,6 +880,11 @@ where
         if field.is_empty() {
             continue;
         }
+        // Selected side: everything in ink except the red reverse flag.
+        let color = match ink {
+            Some(ink) if color != ALERT => ink,
+            _ => color,
+        };
         text(lcd, field, &FONT_5X8, x, baseline_y, color);
         x += (field.len() as i32 + 1) * TINY_W;
     }
@@ -890,12 +916,8 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     let h = (i as i32 + 1).min(SEG_MAX_H);
-    let color = fixed.unwrap_or(if i < 9 {
-        GREEN
-    } else if i < 12 {
-        AMBER
-    } else {
-        ALERT
+    let color = fixed.unwrap_or_else(|| {
+        Rgb565::from(RawU16::new(METER_RAMP[(i as usize).min(METER_RAMP.len() - 1)]))
     });
     fill(
         lcd,

@@ -124,12 +124,15 @@ const KEY_BAND: u8 = 18;
 const NO_KEY: u8 = 0xFF;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GREEN: u16 = 0x07E0;
-const HEADER: u16 = 0x6000;
-const HILITE: u16 = 0xA000;
-const AMBER: u16 = 0xFD20;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GREEN: u16 = 0xFD00;
+const HEADER: u16 = 0x0000;
+const DIVIDER: u16 = 0x38E0;
+/// Titles: bright amber on black, the selected row's colours inverted.
+const TITLE_FG: u16 = 0xFD00;
+const HILITE: u16 = 0xFD00;
+const AMBER: u16 = 0xFD00;
 
 const F5: u8 = 0; // 5x8
 const F6: u8 = 1; // 6x10
@@ -1276,7 +1279,7 @@ fn draw_title(api: &Api, s: &State) {
     let n = (api.fmt_freq)(s.hz, f.as_mut_ptr()) as usize;
     l.push(&f[..n]);
     l.push(if s.high_power { b" HIGH" } else { b" LOW" });
-    text(api, 4, TITLE_Y + 1, l.as_slice(), WHITE, HEADER, F6);
+    text(api, 4, TITLE_Y + 1, l.as_slice(), TITLE_FG, HEADER, F6);
 }
 
 fn slot_back(s: &State, back: u16) -> u16 {
@@ -1350,13 +1353,13 @@ fn draw_list(api: &Api, s: &State) {
         let y = KEYS_Y + i as i16 * LIST_ROW;
         let bg = if i == s.pick { HILITE } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, LIST_ROW as u16, bg);
-        text(api, 2, y, l.as_slice(), WHITE, bg, F5);
+        text(api, 2, y, l.as_slice(), if bg == HILITE { BLACK } else { WHITE }, bg, F5);
     }
 }
 
 fn draw_comp(api: &Api, s: &State) {
     (api.fill_rect)(0, COMP_Y, SCREEN_W, 21, BLACK);
-    (api.fill_rect)(0, COMP_Y, SCREEN_W, 1, HEADER);
+    (api.fill_rect)(0, COMP_Y, SCREEN_W, 1, DIVIDER);
     let mut q = [0u8; MAX_LEN];
     let (t, n) = if s.picking {
         let n = quick(api, s.pick, &mut q);
@@ -1373,7 +1376,7 @@ fn draw_comp(api: &Api, s: &State) {
     let at = |i: usize| (2 + (i % COLS) as i16 * 6, COMP_Y + 2 + (i / COLS) as i16 * 10);
     if s.tap_key != NO_KEY && n > 0 {
         let (x, y) = at(n - 1);
-        text(api, x, y, &s.comp[n - 1..n], WHITE, HILITE, F6);
+        text(api, x, y, &s.comp[n - 1..n], BLACK, HILITE, F6);
     }
     if n < MAX_LEN {
         let (x, y) = at(n);

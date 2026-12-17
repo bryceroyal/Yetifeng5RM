@@ -121,13 +121,15 @@ const KEY_UP: u8 = 14;
 const KEY_DOWN: u8 = 15;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GREEN: u16 = 0x07E0;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GREEN: u16 = 0xFD00;
 const RED: u16 = 0xF800;
-const TITLE_BG: u16 = 0x5800;
-const SELECT_BG: u16 = 0x8000;
-const YELLOW: u16 = 0xFFE0;
+const TITLE_BG: u16 = 0x0000;
+/// Titles: bright amber on black, the selected row's colours inverted.
+const TITLE_FG: u16 = 0xFD00;
+const SELECT_BG: u16 = 0xFD00;
+const YELLOW: u16 = 0xFD00;
 
 const F5: u8 = 0; // 5x8
 const F6: u8 = 1; // 6x10
@@ -568,7 +570,7 @@ fn draw(api: &Api) -> AppResult {
     s.dirty = false;
     (api.fill_rect)(0, 0, SCREEN_W, 128, BLACK);
     (api.fill_rect)(0, 0, SCREEN_W, 12, TITLE_BG);
-    text(api, 4, 1, b"TX AUDIO LAB", WHITE, TITLE_BG, F6);
+    text(api, 4, 1, b"TX AUDIO LAB", TITLE_FG, TITLE_BG, F6);
     if s.was_tx {
         text(api, 136, 1, b"TX", RED, TITLE_BG, F6);
     }
@@ -583,10 +585,17 @@ fn draw(api: &Api) -> AppResult {
         let y = ROW_Y + i as i16 * ROW_H;
         let bg = if i == s.sel { SELECT_BG } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, ROW_H as u16, bg);
-        text(api, 4, y, label(row), WHITE, bg, F5);
+        let sel = i == s.sel;
+        text(api, 4, y, label(row), if sel { BLACK } else { WHITE }, bg, F5);
         let mut b = Buf::new();
         value(row, &s.now, &mut b);
-        let fg = if changed(row, &s.now, &s.found) { YELLOW } else { GREEN };
+        let fg = if sel {
+            BLACK
+        } else if changed(row, &s.now, &s.found) {
+            YELLOW
+        } else {
+            GREEN
+        };
         text(api, VALUE_X, y, &b.b[..b.n], fg, bg, F5);
     }
 

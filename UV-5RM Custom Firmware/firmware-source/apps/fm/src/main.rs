@@ -24,8 +24,10 @@ const CHANNEL_EMPTY: u16 = 0xFFFF;
 const SEEK_TIMEOUT_100US: u32 = 30_000;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const TITLE_BG: u16 = 0x5800;
+const WHITE: u16 = 0xCB60;
+const TITLE_BG: u16 = 0x0000;
+/// Titles: bright amber on black, the selected row's colours inverted.
+const TITLE_FG: u16 = 0xFD00;
 
 const F6: u8 = 1; // 6x10
 const F9: u8 = 2; // 9x18
@@ -659,7 +661,7 @@ fn draw_picker(api: &Api, snap: &Snap) {
     (api.fill_rect)(0, 0, SCREEN_W as u16, TITLE_HEIGHT as u16, TITLE_BG);
     let title = b"SAVE TO";
     let tw = title.len() as i16 * FW6;
-    text(api, (SCREEN_W - tw) / 2, 2, title, WHITE, TITLE_BG, F6);
+    text(api, (SCREEN_W - tw) / 2, 2, title, TITLE_FG, TITLE_BG, F6);
 
     let selected = snap.picker_selected as usize;
     let top = scroll_top(selected);

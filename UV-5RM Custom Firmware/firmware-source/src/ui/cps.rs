@@ -13,7 +13,7 @@ where
         .draw(target)
         .ok();
 
-    let style = MonoTextStyle::new(&FONT_9X18, Rgb565::WHITE);
+    let style = MonoTextStyle::new(&FONT_9X18, Rgb565::new(25, 27, 0));
     Text::new("CPS", Point::new(64, 40), style)
         .draw(target)
         .ok();

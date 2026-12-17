@@ -11,11 +11,13 @@ const KEY_UP: u8 = 14;
 const KEY_DOWN: u8 = 15;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const TITLE_BG: u16 = 0x5800;
-const SELECT_BG: u16 = 0x8000;
-const YELLOW: u16 = 0xFFE0;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const TITLE_BG: u16 = 0x0000;
+/// Titles: bright amber on black, the selected row's colours inverted.
+const TITLE_FG: u16 = 0xFD00;
+const SELECT_BG: u16 = 0xFD00;
+const YELLOW: u16 = 0xFD00;
 
 const F5: u8 = 0;
 const F6: u8 = 1;
@@ -626,7 +628,8 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
     a.ch(if c.offset_khz < 0 { b'-' } else { b'+' });
     a.u(api, c.offset_khz.unsigned_abs());
     a.ch(b'K');
-    line(api, y, 12, a.as_slice(), WHITE, bg, F6);
+    let sel = bg == SELECT_BG;
+    line(api, y, 12, a.as_slice(), if sel { BLACK } else { WHITE }, bg, F6);
 
     let mut b = Buf::new();
     b.s(b"SEEN ");
@@ -654,7 +657,13 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
     if c.idle > 0 {
         b.s(b" BUSY");
     }
-    let fg = if c.idle > 0 { YELLOW } else { WHITE };
+    let fg = if sel {
+        BLACK
+    } else if c.idle > 0 {
+        YELLOW
+    } else {
+        WHITE
+    };
     line(api, y + 12, 12, b.as_slice(), fg, bg, F6);
 }
 
@@ -665,7 +674,7 @@ fn draw(api: &Api) -> AppResult {
     }
     if st.full {
         (api.fill_rect)(0, 0, SCREEN_W as u16, SCREEN_H, BLACK);
-        line(api, 0, 13, b"REPEATER FINDER", WHITE, TITLE_BG, F6);
+        line(api, 0, 13, b"REPEATER FINDER", TITLE_FG, TITLE_BG, F6);
         let mut out = Buf::new();
         out.freq(api, st.out_hz);
         text(api, 4, 15, b"OUT", GRAY, BLACK, F5);
