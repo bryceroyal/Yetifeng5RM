@@ -101,7 +101,9 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 #qList li.changed input { border-color: var(--accent-hi); }
 
 /* themes */
-#themesDlg { width: 1000px; max-width: 96vw; }
+#themesDlg { width: 1000px; max-width: 96vw; max-height: 94vh; overflow: auto; }
+.dlgX { position: sticky; top: 0; float: right; margin: -6px -6px 0 8px; width: 32px; height: 32px; padding: 0; font-size: 18px; line-height: 1; z-index: 1; }
+#useDefaults { max-width: 230px; }
 .thLayout { display: grid; grid-template-columns: 215px minmax(260px, 1fr) 330px; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .thLayout { grid-template-columns: 1fr; } }
 #thList { width: 100%; font-family: Consolas, "Courier New", monospace; }
@@ -146,7 +148,15 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
       <input type="search" id="search" placeholder="Search name, frequency or notes" aria-label="Search channels">
       <button id="addCh" class="primary">Add channel</button>
       <button id="newBand">New band</button>
-      <button id="useDefaults" title="Replace this list with the default channels and bands">Use defaults</button>
+      <select id="useDefaults" aria-label="Add default channels" title="Add a set of default channels to this list">
+        <option value="">Add defaults…</option>
+        <option value="WEATHER">Weather (US/Canada)</option>
+        <option value="GMRS">GMRS/FRS</option>
+        <option value="MURS">MURS</option>
+        <option value="PMR446">PMR446 (Europe)</option>
+        <option value="*">All of these</option>
+        <option value="replace">Replace the list with the defaults</option>
+      </select>
     </div>
     <details class="panel help">
       <summary>How bands work</summary>
@@ -240,6 +250,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 </dialog>
 
 <dialog id="themesDlg" aria-labelledby="themesTitle">
+  <button id="thX" class="dlgX" aria-label="Close without writing" title="Close without writing (Esc)">✕</button>
   <h2 id="themesTitle">Colour themes</h2>
   <p class="muted" style="margin:0 0 10px">The radio keeps up to 50 themes. Pick one on the radio in <b>SETTINGS</b> → <b>DISP</b> → <b>THEME</b>. The radio's screen has fewer shades than yours, so every colour here is shown as the radio will draw it: a picked colour snaps to the nearest one the radio has. The previews are rough mock-ups.</p>
   <div class="thLayout">
@@ -266,7 +277,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
     <button id="thBuiltin" class="danger">Use built-in themes</button>
     <label class="filebtn" tabindex="0" id="thOpen">Open theme files<input type="file" id="thFiles" accept=".txt,text/plain" multiple class="hidden"></label>
     <button id="thSave">Save theme to file</button>
-    <button id="thClose">Close</button>
+    <button id="thClose" title="Close and undo the changes made since opening (Esc)">Cancel</button>
     <button id="thRead">Read from radio</button>
     <button id="thWrite" class="primary">Write to radio</button>
   </div>
@@ -750,7 +761,7 @@ function setDirty(v) { dirty = v; $("source").textContent = sourceName ? "Editin
 function setBusy(v) {
   busy = v;
   for (const id of ["uploadBtn", "saveCsv", "addCh", "newBand", "useDefaults", "changeList", "startRadio", "startBuiltin", "quickBtn", "startQuick", "qRead", "qWrite", "qDefaults", "qClose",
-    "themesBtn", "startThemes", "thRead", "thWrite", "thBuiltin", "thClose", "thAdd", "thDel", "thUp", "thDown", "thSave"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
+    "themesBtn", "startThemes", "thRead", "thWrite", "thBuiltin", "thClose", "thX", "thAdd", "thDel", "thUp", "thDown", "thSave"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
   if (!serialOk) $("uploadBtn").disabled = $("startRadio").disabled = $("qRead").disabled = $("qWrite").disabled = $("thRead").disabled = $("thWrite").disabled = true;
   $("prog").classList.toggle("hidden", !v); if (!v) $("prog").value = 0;
 }
@@ -1162,7 +1173,7 @@ async function readFromRadio() {
     const r = channelsFromTable(table, []);
     showList(r.list, r.bands, null, "your radio", { radio: table });
     setNotice(r.defaulted
-      ? `Read ${r.list.length} channels. The radio has no bands yet. Click Use defaults to fill in the default channels and bands, or make your own with New band.`
+      ? `Read ${r.list.length} channels. The radio has no bands yet. Pick a set from Add defaults to add channels with their band, or make your own with New band.`
       : `Read ${r.list.length} channels and ${r.bands.length} bands. Edit them below, then click Write to radio.`, "ok");
     return table;
   } catch (e) {
@@ -1410,7 +1421,7 @@ const ROLE_INFO = {
   backdrop: ["Logo tint", "The logo behind menus, at its brightest"],
   meter_low: ["Meter low", "Weakest signal segment"], meter_high: ["Meter high", "10th segment"], meter_top: ["Meter top", "Strongest segment"],
 };
-let themes = [], thSel = 0;
+let themes = [], thSel = 0, thSaved = null;
 
 const pyRound = v => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 ? f + 1 : f); };
 const to565 = (r, g, b) => pyRound(r * 31 / 255) << 11 | pyRound(g * 63 / 255) << 5 | pyRound(b * 31 / 255);
@@ -1578,7 +1589,17 @@ function openThemes() {
   }
   $("themesErr").textContent = "";
   fillThemeList();
-  if (!$("themesDlg").open) $("themesDlg").showModal();
+  if (!$("themesDlg").open) {
+    // What Cancel goes back to: the themes as they were when the dialog opened.
+    thSaved = { list: themes.map(t => ({ ...t, c: { ...t.c }, meter: [...t.meter] })), sel: thSel, info: $("themesInfo").textContent };
+    $("themesDlg").showModal();
+  }
+}
+
+function cancelThemes() {
+  if (busy) return;
+  if (thSaved) { themes = thSaved.list; thSel = thSaved.sel; $("themesInfo").textContent = thSaved.info; }
+  $("themesDlg").close();
 }
 
 function checkThemes() {
@@ -1672,7 +1693,55 @@ function useDefaults() {
   showList(b.chans, b.bands, b, radio ? "defaults, for your radio" : "defaults", { radio, dirty: !!radio });
   setNotice(`Filled in the ${b.chans.length} default channels, all receive only, and ${b.bands.length} bands.` + (radio ? " Click Write to radio to put them on your radio; it replaces every channel on it." : ""), "ok");
 }
-$("useDefaults").addEventListener("click", useDefaults);
+
+/* Adds one set of default channels (the ones in that default band) to the list, on the lowest free
+   channel numbers. The set's own band is made if the list doesn't have it; the channel also joins any
+   of its other default bands the list already has. A channel already in the list (same name and
+   frequency) is skipped, so adding a set twice does nothing. */
+function addDefaults(bandName) {
+  const d = channelsFromCsv(BUILTIN_CSV);
+  const bit = d.bands.findIndex(b => b.name === bandName);
+  const want = d.chans.filter(c => c.bands >> bit & 1);
+  const has = new Set(chans.map(c => c.name + "@" + to10Hz(c.freq)));
+  const todo = want.filter(c => !has.has(c.name + "@" + to10Hz(c.freq)));
+  if (!todo.length) return { added: [], skipped: want.length };
+  const free = [];
+  const used = new Set(chans.map(c => c.num));
+  for (let n = 1; n <= MAX_CHANNELS && free.length < todo.length; n++) if (!used.has(n)) free.push(n);
+  if (free.length < todo.length) throw new Error(`There's no room: the radio holds ${MAX_CHANNELS} channels.`);
+  if (!bands.some(b => b.name === bandName)) {
+    if (bands.length >= MAX_BANDS) throw new Error(`There's no room for the ${bandName} band: the radio holds ${MAX_BANDS} bands. Delete one first.`);
+    bands.push({ ...d.bands[bit] });
+  }
+  const added = todo.map((c, i) => {
+    const mask = d.bands.reduce((m, b, j) => {
+      if (!(c.bands >> j & 1)) return m;
+      const k = bands.findIndex(x => x.name === b.name);
+      return k < 0 ? m : m | 1 << k;
+    }, 0);
+    return { ...c, num: free[i], bands: mask, fileBands: mask, csvRow: null, extra: null, edited: true };
+  });
+  chans.push(...added);
+  return { added, skipped: want.length - todo.length };
+}
+
+const DEFAULT_SETS = ["WEATHER", "GMRS", "MURS", "PMR446"];
+$("useDefaults").addEventListener("change", () => {
+  const v = $("useDefaults").value;
+  $("useDefaults").value = "";
+  if (!v) return;
+  if (v === "replace") { useDefaults(); return; }
+  const undo = snapshot();
+  const added = [];
+  let skipped = 0;
+  try {
+    for (const set of v === "*" ? DEFAULT_SETS : [v]) { const r = addDefaults(set); added.push(...r.added); skipped += r.skipped; }
+  } catch (e) { undo(); setNotice(e.message, "err"); return; }
+  if (!added.length) { setNotice(`Those channels are already in the list, so nothing was added.`, ""); return; }
+  setDirty(true); render();
+  const nums = added.map(c => c.num), span = nums.length === 1 ? `channel ${nums[0]}` : nums.every((n, i) => !i || n === nums[i - 1] + 1) ? `channels ${nums[0]}-${nums[nums.length - 1]}` : `the free channels from ${nums[0]}`;
+  setNotice(`Added ${added.length} receive-only channels as ${span}` + (skipped ? `; ${skipped} were already here` : "") + ". Add more from the menu, or click Write to radio.", "ok", undo);
+});
 $("changeList").addEventListener("click", () => { if (okToLeave()) { showStart(); setNotice("Pick where to start."); } });
 $("search").addEventListener("input", render);
 $("addCh").addEventListener("click", () => openEditor(null, -1));
@@ -1701,8 +1770,9 @@ $("themesBtn").addEventListener("click", openThemes);
 $("startThemes").addEventListener("click", openThemes);
 $("thRead").addEventListener("click", readThemes);
 $("thWrite").addEventListener("click", writeThemes);
-$("thClose").addEventListener("click", () => $("themesDlg").close());
-$("themesDlg").addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+$("thClose").addEventListener("click", cancelThemes);
+$("thX").addEventListener("click", cancelThemes);
+$("themesDlg").addEventListener("cancel", e => { e.preventDefault(); cancelThemes(); });
 $("thBuiltin").addEventListener("click", () => { themes = builtinThemes(); thSel = 0; fillThemeList(); $("themesInfo").textContent = "The built-in themes are filled in. Click Write to radio to put them on the radio."; });
 $("thList").addEventListener("change", () => { thSel = +$("thList").value; fillThemeList(); });
 $("thName").addEventListener("input", () => {

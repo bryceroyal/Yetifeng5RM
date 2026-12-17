@@ -101,8 +101,8 @@ its main screen, pick where to start:
 
 | Start from | Use it to |
 |---|---|
-| **Read my radio** | Change the channels and bands already on it, exactly as they are. A radio with no bands yet reads with none: click **Use defaults** to fill in the defaults, or make your own with **New band** |
-| **Use defaults** | 50 channels, **all receive only**, in 12 bands: NOAA weather WX1-WX7 (1-7), GMRS/FRS 1-22 (8-29), MURS 1-5 (30-34) and PMR446 1-16 (35-50). See below |
+| **Read my radio** | Change the channels and bands already on it, exactly as they are. A radio with no bands yet reads with none: add channels with their band from **Add defaults**, or make your own bands with **New band** |
+| **Use defaults** | 54 channels, **all receive only**, in 12 bands: weather WX1-WX11 (1-11, not scanned), GMRS/FRS 1-22 (12-33), MURS 1-5 (34-38) and PMR446 1-16 (39-54). See below |
 | **Open a file** | Reopen a list you saved, or a backup made while writing |
 
 The page lists your channels under each band. A **band** is a set of channels, like Weather or Air:
@@ -131,9 +131,20 @@ is up to 50 characters, and letters become capitals. **Use built-in messages** p
 radio came with. Writing them doesn't touch your channels.
 
 **The defaults:** every channel is receive only, so nothing transmits by accident. To transmit on one,
-click it and change **Receive only** to **Same as receive**. **Use defaults** is also in the list view, next to **New
-band**: after **Read my radio** it replaces the list with the defaults, and **Write to radio** then puts
-them on that radio, replacing every channel on it.
+click it and change **Receive only** to **Same as receive**.
+
+**Add defaults…**, in the list view next to **New band**, adds one set of default channels to the list
+you're editing: **Weather (US/Canada)**, **GMRS/FRS**, **MURS**, **PMR446 (Europe)**, or **All of
+these**. Pick more sets one after another. Each set goes on the lowest free channel numbers, in its own
+band, which is made if the list doesn't have it yet. Channels already in the list are skipped, and
+**Undo** takes back the last set. **Replace the list with the defaults** swaps in the whole default list.
+After **Read my radio**, **Write to radio** then puts the result on that radio.
+
+Weather is the 7 US and Canadian weather channels (WX1-WX7, 162.400-162.550 MHz), plus 161.650 and
+161.775 (Canadian marine weather), 163.275 (a former US weather channel, rarely used) and 161.750 (the
+Canadian Coast Guard's Great Lakes marine broadcast). They aren't on the scan list, since a weather
+station transmits all the time and would stop every scan; tick the WEATHER bar to scan them. Europe
+has no equivalent public weather radio network, so there's no European weather set.
 
 The 12 bands are WEATHER, POLICE FIRE EMS, FED & GOV, UTILITIES, RAILROAD, AIR TRAFFIC, REPEATERS, FRS,
 GMRS, MURS, FRS GMRS MURS and PMR446. Weather, GMRS/FRS, MURS and PMR446 channels are in their own bands;
@@ -148,7 +159,8 @@ not in the US. This radio isn't type-accepted for GMRS, MURS or PMR446, so check
 are before you transmit.
 
 **Themes:** click **Themes**, on the start screen or at the top of the page. It starts with the themes
-from `themes/`; **Read from radio** shows the ones on your radio instead. Pick a theme to change each
+from `themes/`; **Read from radio** shows the ones on your radio instead. **✕** or **Cancel** (or Esc)
+closes it and undoes any changes since you opened it. Pick a theme to change each
 colour with a colour picker, or type the radio's 4-digit code. Colours snap to the ones the radio's
 screen can show, and two mock-ups show a menu and the main screen as you go. **Copy**, **Delete** and the
 arrows add, remove and reorder themes. **Save theme to file** and **Open theme files** use the same

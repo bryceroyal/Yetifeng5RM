@@ -101,7 +101,9 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 #qList li.changed input { border-color: var(--accent-hi); }
 
 /* themes */
-#themesDlg { width: 1000px; max-width: 96vw; }
+#themesDlg { width: 1000px; max-width: 96vw; max-height: 94vh; overflow: auto; }
+.dlgX { position: sticky; top: 0; float: right; margin: -6px -6px 0 8px; width: 32px; height: 32px; padding: 0; font-size: 18px; line-height: 1; z-index: 1; }
+#useDefaults { max-width: 230px; }
 .thLayout { display: grid; grid-template-columns: 215px minmax(260px, 1fr) 330px; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .thLayout { grid-template-columns: 1fr; } }
 #thList { width: 100%; font-family: Consolas, "Courier New", monospace; }
@@ -146,7 +148,15 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
       <input type="search" id="search" placeholder="Search name, frequency or notes" aria-label="Search channels">
       <button id="addCh" class="primary">Add channel</button>
       <button id="newBand">New band</button>
-      <button id="useDefaults" title="Replace this list with the default channels and bands">Use defaults</button>
+      <select id="useDefaults" aria-label="Add default channels" title="Add a set of default channels to this list">
+        <option value="">Add defaults…</option>
+        <option value="WEATHER">Weather (US/Canada)</option>
+        <option value="GMRS">GMRS/FRS</option>
+        <option value="MURS">MURS</option>
+        <option value="PMR446">PMR446 (Europe)</option>
+        <option value="*">All of these</option>
+        <option value="replace">Replace the list with the defaults</option>
+      </select>
     </div>
     <details class="panel help">
       <summary>How bands work</summary>
@@ -240,6 +250,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 </dialog>
 
 <dialog id="themesDlg" aria-labelledby="themesTitle">
+  <button id="thX" class="dlgX" aria-label="Close without writing" title="Close without writing (Esc)">✕</button>
   <h2 id="themesTitle">Colour themes</h2>
   <p class="muted" style="margin:0 0 10px">The radio keeps up to 50 themes. Pick one on the radio in <b>SETTINGS</b> → <b>DISP</b> → <b>THEME</b>. The radio's screen has fewer shades than yours, so every colour here is shown as the radio will draw it: a picked colour snaps to the nearest one the radio has. The previews are rough mock-ups.</p>
   <div class="thLayout">
@@ -266,7 +277,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
     <button id="thBuiltin" class="danger">Use built-in themes</button>
     <label class="filebtn" tabindex="0" id="thOpen">Open theme files<input type="file" id="thFiles" accept=".txt,text/plain" multiple class="hidden"></label>
     <button id="thSave">Save theme to file</button>
-    <button id="thClose">Close</button>
+    <button id="thClose" title="Close and undo the changes made since opening (Esc)">Cancel</button>
     <button id="thRead">Read from radio</button>
     <button id="thWrite" class="primary">Write to radio</button>
   </div>
@@ -284,7 +295,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 </dialog>
 
 <script>
-const BUILTIN_CSV = "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL,DVCODE,Bands,BandList\r\n1,WX1,162.550000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,WEATHER=WX|POLICE FIRE EMS=PD/FD|FED & GOV=FED|UTILITIES=UTIL|RAILROAD=RAIL|AIR TRAFFIC=AIR|REPEATERS=RPT|FRS=FRS|GMRS=GMRS|MURS=MURS|FRS GMRS MURS=F/G/M|PMR446=PMR\r\n2,WX2,162.400000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n3,WX3,162.475000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n4,WX4,162.425000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n5,WX5,162.450000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n6,WX6,162.500000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n7,WX7,162.525000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,,1.0W,NOAA Weather Radio. Receive only,,,,,WEATHER,\r\n8,GMRS 1,462.562500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n9,GMRS 2,462.587500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n10,GMRS 3,462.612500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n11,GMRS 4,462.637500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n12,GMRS 5,462.662500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n13,GMRS 6,462.687500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n14,GMRS 7,462.712500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n15,GMRS 8,467.562500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n16,GMRS 9,467.587500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n17,GMRS 10,467.612500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n18,GMRS 11,467.637500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n19,GMRS 12,467.662500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n20,GMRS 13,467.687500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n21,GMRS 14,467.712500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n22,GMRS 15,462.550000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n23,GMRS 16,462.575000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n24,GMRS 17,462.600000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n25,GMRS 18,462.625000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n26,GMRS 19,462.650000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n27,GMRS 20,462.675000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n28,GMRS 21,462.700000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n29,GMRS 22,462.725000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n30,MURS 1,151.820000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n31,MURS 2,151.880000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n32,MURS 3,151.940000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n33,MURS 4,154.570000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n34,MURS 5,154.600000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n35,PMR 1,446.006250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n36,PMR 2,446.018750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n37,PMR 3,446.031250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n38,PMR 4,446.043750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n39,PMR 5,446.056250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n40,PMR 6,446.068750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n41,PMR 7,446.081250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n42,PMR 8,446.093750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n43,PMR 9,446.106250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n44,PMR 10,446.118750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n45,PMR 11,446.131250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n46,PMR 12,446.143750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n47,PMR 13,446.156250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n48,PMR 14,446.168750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n49,PMR 15,446.181250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n50,PMR 16,446.193750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n";
+const BUILTIN_CSV = "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL,DVCODE,Bands,BandList\r\n1,WX1,162.550000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,WEATHER=WX|POLICE FIRE EMS=PD/FD|FED & GOV=FED|UTILITIES=UTIL|RAILROAD=RAIL|AIR TRAFFIC=AIR|REPEATERS=RPT|FRS=FRS|GMRS=GMRS|MURS=MURS|FRS GMRS MURS=F/G/M|PMR446=PMR\r\n2,WX2,162.400000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n3,WX3,162.475000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n4,WX4,162.425000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n5,WX5,162.450000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n6,WX6,162.500000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n7,WX7,162.525000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,NOAA/Canada weather. Receive only,,,,,WEATHER,\r\n8,WX8,161.650000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,\"Canadian marine weather, marine ch 21B. Receive only\",,,,,WEATHER,\r\n9,WX9,161.775000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,\"Canadian marine weather, marine ch 83B. Receive only\",,,,,WEATHER,\r\n10,WX10,163.275000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,\"Former NWS weather channel, rarely used. Receive only\",,,,,WEATHER,\r\n11,WX11,161.750000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,25.00,S,1.0W,\"Canadian Coast Guard Great Lakes marine broadcast, ch 23B. Receive only\",,,,,WEATHER,\r\n12,GMRS 1,462.562500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n13,GMRS 2,462.587500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n14,GMRS 3,462.612500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n15,GMRS 4,462.637500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n16,GMRS 5,462.662500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n17,GMRS 6,462.687500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n18,GMRS 7,462.712500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,5.0W,GMRS/FRS. GMRS needs an FCC licence; limit 5 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n19,GMRS 8,467.562500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n20,GMRS 9,467.587500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n21,GMRS 10,467.612500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n22,GMRS 11,467.637500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n23,GMRS 12,467.662500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n24,GMRS 13,467.687500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n25,GMRS 14,467.712500,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,12.50,,1.0W,\"GMRS/FRS. Limit 0.5 W, below the radio's Low (about 1 W). Receive only\",,,,,FRS|GMRS|FRS GMRS MURS,\r\n26,GMRS 15,462.550000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n27,GMRS 16,462.575000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n28,GMRS 17,462.600000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n29,GMRS 18,462.625000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n30,GMRS 19,462.650000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n31,GMRS 20,462.675000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n32,GMRS 21,462.700000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n33,GMRS 22,462.725000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,12.50,,8.0W,GMRS/FRS. GMRS needs an FCC licence; limit 50 W. Receive only,,,,,FRS|GMRS|FRS GMRS MURS,\r\n34,MURS 1,151.820000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n35,MURS 2,151.880000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n36,MURS 3,151.940000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,2.50,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n37,MURS 4,154.570000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n38,MURS 5,154.600000,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,1.0W,MURS. Licence-free in the US; limit 2 W. Receive only,,,,,MURS|FRS GMRS MURS,\r\n39,PMR 1,446.006250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n40,PMR 2,446.018750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n41,PMR 3,446.031250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n42,PMR 4,446.043750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n43,PMR 5,446.056250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n44,PMR 6,446.068750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n45,PMR 7,446.081250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n46,PMR 8,446.093750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n47,PMR 9,446.106250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n48,PMR 10,446.118750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n49,PMR 11,446.131250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n50,PMR 12,446.143750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n51,PMR 13,446.156250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n52,PMR 14,446.168750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n53,PMR 15,446.181250,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n54,PMR 16,446.193750,off,0.000000,,88.5,88.5,023,NN,023,Tone->Tone,NFM,6.25,,1.0W,PMR446. Licence-free in Europe only; limit 0.5 W. Receive only,,,,,PMR446,\r\n";
 const DCS_CODES = ["023", "025", "026", "031", "032", "036", "043", "047", "051", "053", "054", "065", "071", "072", "073", "074", "114", "115", "116", "122", "125", "131", "132", "134", "143", "145", "152", "155", "156", "162", "165", "172", "174", "205", "212", "223", "225", "226", "243", "244", "245", "246", "251", "252", "255", "261", "263", "265", "266", "271", "274", "306", "311", "315", "325", "331", "332", "343", "346", "351", "356", "364", "365", "371", "411", "412", "413", "423", "431", "432", "445", "446", "452", "454", "455", "462", "464", "465", "466", "503", "506", "516", "523", "526", "532", "546", "565", "606", "612", "624", "627", "631", "632", "645", "654", "662", "664", "703", "712", "723", "731", "732", "734", "743", "754"];
 const CTCSS_CODES = [670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273, 1318, 1365, 1413, 1462, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862, 1899, 1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418, 2503, 2541];
 const MAX_CHANNELS = 1000, REC = 32, SECTOR_CH = 128;
@@ -750,7 +761,7 @@ function setDirty(v) { dirty = v; $("source").textContent = sourceName ? "Editin
 function setBusy(v) {
   busy = v;
   for (const id of ["uploadBtn", "saveCsv", "addCh", "newBand", "useDefaults", "changeList", "startRadio", "startBuiltin", "quickBtn", "startQuick", "qRead", "qWrite", "qDefaults", "qClose",
-    "themesBtn", "startThemes", "thRead", "thWrite", "thBuiltin", "thClose", "thAdd", "thDel", "thUp", "thDown", "thSave"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
+    "themesBtn", "startThemes", "thRead", "thWrite", "thBuiltin", "thClose", "thX", "thAdd", "thDel", "thUp", "thDown", "thSave"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
   if (!serialOk) $("uploadBtn").disabled = $("startRadio").disabled = $("qRead").disabled = $("qWrite").disabled = $("thRead").disabled = $("thWrite").disabled = true;
   $("prog").classList.toggle("hidden", !v); if (!v) $("prog").value = 0;
 }
@@ -1162,7 +1173,7 @@ async function readFromRadio() {
     const r = channelsFromTable(table, []);
     showList(r.list, r.bands, null, "your radio", { radio: table });
     setNotice(r.defaulted
-      ? `Read ${r.list.length} channels. The radio has no bands yet. Click Use defaults to fill in the default channels and bands, or make your own with New band.`
+      ? `Read ${r.list.length} channels. The radio has no bands yet. Pick a set from Add defaults to add channels with their band, or make your own with New band.`
       : `Read ${r.list.length} channels and ${r.bands.length} bands. Edit them below, then click Write to radio.`, "ok");
     return table;
   } catch (e) {
@@ -1410,7 +1421,7 @@ const ROLE_INFO = {
   backdrop: ["Logo tint", "The logo behind menus, at its brightest"],
   meter_low: ["Meter low", "Weakest signal segment"], meter_high: ["Meter high", "10th segment"], meter_top: ["Meter top", "Strongest segment"],
 };
-let themes = [], thSel = 0;
+let themes = [], thSel = 0, thSaved = null;
 
 const pyRound = v => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 ? f + 1 : f); };
 const to565 = (r, g, b) => pyRound(r * 31 / 255) << 11 | pyRound(g * 63 / 255) << 5 | pyRound(b * 31 / 255);
@@ -1578,7 +1589,17 @@ function openThemes() {
   }
   $("themesErr").textContent = "";
   fillThemeList();
-  if (!$("themesDlg").open) $("themesDlg").showModal();
+  if (!$("themesDlg").open) {
+    // What Cancel goes back to: the themes as they were when the dialog opened.
+    thSaved = { list: themes.map(t => ({ ...t, c: { ...t.c }, meter: [...t.meter] })), sel: thSel, info: $("themesInfo").textContent };
+    $("themesDlg").showModal();
+  }
+}
+
+function cancelThemes() {
+  if (busy) return;
+  if (thSaved) { themes = thSaved.list; thSel = thSaved.sel; $("themesInfo").textContent = thSaved.info; }
+  $("themesDlg").close();
 }
 
 function checkThemes() {
@@ -1672,7 +1693,55 @@ function useDefaults() {
   showList(b.chans, b.bands, b, radio ? "defaults, for your radio" : "defaults", { radio, dirty: !!radio });
   setNotice(`Filled in the ${b.chans.length} default channels, all receive only, and ${b.bands.length} bands.` + (radio ? " Click Write to radio to put them on your radio; it replaces every channel on it." : ""), "ok");
 }
-$("useDefaults").addEventListener("click", useDefaults);
+
+/* Adds one set of default channels (the ones in that default band) to the list, on the lowest free
+   channel numbers. The set's own band is made if the list doesn't have it; the channel also joins any
+   of its other default bands the list already has. A channel already in the list (same name and
+   frequency) is skipped, so adding a set twice does nothing. */
+function addDefaults(bandName) {
+  const d = channelsFromCsv(BUILTIN_CSV);
+  const bit = d.bands.findIndex(b => b.name === bandName);
+  const want = d.chans.filter(c => c.bands >> bit & 1);
+  const has = new Set(chans.map(c => c.name + "@" + to10Hz(c.freq)));
+  const todo = want.filter(c => !has.has(c.name + "@" + to10Hz(c.freq)));
+  if (!todo.length) return { added: [], skipped: want.length };
+  const free = [];
+  const used = new Set(chans.map(c => c.num));
+  for (let n = 1; n <= MAX_CHANNELS && free.length < todo.length; n++) if (!used.has(n)) free.push(n);
+  if (free.length < todo.length) throw new Error(`There's no room: the radio holds ${MAX_CHANNELS} channels.`);
+  if (!bands.some(b => b.name === bandName)) {
+    if (bands.length >= MAX_BANDS) throw new Error(`There's no room for the ${bandName} band: the radio holds ${MAX_BANDS} bands. Delete one first.`);
+    bands.push({ ...d.bands[bit] });
+  }
+  const added = todo.map((c, i) => {
+    const mask = d.bands.reduce((m, b, j) => {
+      if (!(c.bands >> j & 1)) return m;
+      const k = bands.findIndex(x => x.name === b.name);
+      return k < 0 ? m : m | 1 << k;
+    }, 0);
+    return { ...c, num: free[i], bands: mask, fileBands: mask, csvRow: null, extra: null, edited: true };
+  });
+  chans.push(...added);
+  return { added, skipped: want.length - todo.length };
+}
+
+const DEFAULT_SETS = ["WEATHER", "GMRS", "MURS", "PMR446"];
+$("useDefaults").addEventListener("change", () => {
+  const v = $("useDefaults").value;
+  $("useDefaults").value = "";
+  if (!v) return;
+  if (v === "replace") { useDefaults(); return; }
+  const undo = snapshot();
+  const added = [];
+  let skipped = 0;
+  try {
+    for (const set of v === "*" ? DEFAULT_SETS : [v]) { const r = addDefaults(set); added.push(...r.added); skipped += r.skipped; }
+  } catch (e) { undo(); setNotice(e.message, "err"); return; }
+  if (!added.length) { setNotice(`Those channels are already in the list, so nothing was added.`, ""); return; }
+  setDirty(true); render();
+  const nums = added.map(c => c.num), span = nums.length === 1 ? `channel ${nums[0]}` : nums.every((n, i) => !i || n === nums[i - 1] + 1) ? `channels ${nums[0]}-${nums[nums.length - 1]}` : `the free channels from ${nums[0]}`;
+  setNotice(`Added ${added.length} receive-only channels as ${span}` + (skipped ? `; ${skipped} were already here` : "") + ". Add more from the menu, or click Write to radio.", "ok", undo);
+});
 $("changeList").addEventListener("click", () => { if (okToLeave()) { showStart(); setNotice("Pick where to start."); } });
 $("search").addEventListener("input", render);
 $("addCh").addEventListener("click", () => openEditor(null, -1));
@@ -1701,8 +1770,9 @@ $("themesBtn").addEventListener("click", openThemes);
 $("startThemes").addEventListener("click", openThemes);
 $("thRead").addEventListener("click", readThemes);
 $("thWrite").addEventListener("click", writeThemes);
-$("thClose").addEventListener("click", () => $("themesDlg").close());
-$("themesDlg").addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+$("thClose").addEventListener("click", cancelThemes);
+$("thX").addEventListener("click", cancelThemes);
+$("themesDlg").addEventListener("cancel", e => { e.preventDefault(); cancelThemes(); });
 $("thBuiltin").addEventListener("click", () => { themes = builtinThemes(); thSel = 0; fillThemeList(); $("themesInfo").textContent = "The built-in themes are filled in. Click Write to radio to put them on the radio."; });
 $("thList").addEventListener("change", () => { thSel = +$("thList").value; fillThemeList(); });
 $("thName").addEventListener("input", () => {
