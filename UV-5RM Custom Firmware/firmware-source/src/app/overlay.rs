@@ -461,7 +461,7 @@ pub(crate) fn draw(lcd: &mut St7735<'_>, app: &mut App, syst: &mut SYST) {
     if needs_clear {
         unsafe { NEEDS_FULL_CLEAR = false };
         Rectangle::new(Point::zero(), Size::new(WIDTH as u32, HEIGHT as u32))
-            .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
+            .into_styled(PrimitiveStyle::with_fill(crate::ui::theme::BLACK()))
             .draw(lcd)
             .ok();
     }
@@ -485,6 +485,11 @@ extern "C" fn api_delay_ms(ms: u32) {
     crate::hal::delay::ms(syst_ref(), ms);
 }
 
+/// The colour to draw for one an app asked for, in the selected theme.
+fn themed(v: u16) -> Rgb565 {
+    Rgb565::from(RawU16::new(crate::ui::theme::remap(v)))
+}
+
 #[inline(never)]
 extern "C" fn api_fill_rect(x: i16, y: i16, w: u16, h: u16, rgb565: u16) {
     let lcd_ptr = ctx().lcd;
@@ -492,7 +497,7 @@ extern "C" fn api_fill_rect(x: i16, y: i16, w: u16, h: u16, rgb565: u16) {
         return;
     }
     let lcd = unsafe { &mut *lcd_ptr };
-    let color = Rgb565::from(RawU16::new(rgb565));
+    let color = themed(rgb565);
     Rectangle::new(
         Point::new(x as i32, y as i32),
         Size::new(w as u32, h as u32),
@@ -517,7 +522,7 @@ extern "C" fn api_blit(x: i16, y: i16, w: u16, h: u16, px: *const u16) {
     );
     lcd.fill_contiguous(
         &area,
-        pixels.iter().map(|&raw| Rgb565::from(RawU16::new(raw))),
+        pixels.iter().map(|&raw| themed(raw)),
     )
     .ok();
 }
@@ -529,7 +534,7 @@ extern "C" fn api_draw_line(x0: i16, y0: i16, x1: i16, y1: i16, rgb565: u16) {
         return;
     }
     let lcd = unsafe { &mut *lcd_ptr };
-    let color = Rgb565::from(RawU16::new(rgb565));
+    let color = themed(rgb565);
     Line::new(
         Point::new(x0 as i32, y0 as i32),
         Point::new(x1 as i32, y1 as i32),
@@ -552,7 +557,7 @@ extern "C" fn api_draw_circle(
         return;
     }
     let lcd = unsafe { &mut *lcd_ptr };
-    let color = Rgb565::from(RawU16::new(rgb565));
+    let color = themed(rgb565);
     let style = if filled {
         PrimitiveStyle::with_fill(color)
     } else {
@@ -596,8 +601,8 @@ extern "C" fn api_draw_text(
     let lcd = unsafe { &mut *lcd_ptr };
     let bytes = unsafe { core::slice::from_raw_parts(text, len as usize) };
     let s = crate::ui::ascii_str(bytes);
-    let fg = Rgb565::from(RawU16::new(fg));
-    let bg = Rgb565::from(RawU16::new(bg));
+    let fg = themed(fg);
+    let bg = themed(bg);
     match font {
         2 => draw_text_with_font(lcd, s, x, y, &FONT_9X18, fg, bg),
         1 => draw_text_with_font(lcd, s, x, y, &FONT_6X10, fg, bg),
@@ -769,7 +774,22 @@ extern "C" fn api_nor_write(addr: u32, buf: *const u8, len: u32) -> bool {
     }
     let slice = unsafe { core::slice::from_raw_parts(buf, len as usize) };
     app_ref().storage_mut().norflash.write_bytes(addr, slice);
+    reload_theme_if(addr);
     true
+}
+
+/// SETTINGS picks a theme by writing its number: show it straight away.
+fn reload_theme_if(addr: u32) {
+    if crate::ui::theme::is_theme_addr(addr) {
+        load_theme(app_ref());
+        unsafe { LIST_CACHE = None };
+    }
+}
+
+/// Loads the selected theme from external flash.
+pub(crate) fn load_theme(app: &mut App) {
+    let storage = app.storage_mut();
+    crate::ui::theme::load(&mut |a, b| storage.read_raw(a, b));
 }
 
 #[inline(never)]
@@ -778,6 +798,7 @@ extern "C" fn api_nor_erase_sector(addr: u32) -> bool {
         return false;
     }
     app_ref().storage_mut().norflash.erase_sector(addr);
+    reload_theme_if(addr);
     true
 }
 

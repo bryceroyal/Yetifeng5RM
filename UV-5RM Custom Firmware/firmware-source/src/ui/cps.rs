@@ -8,11 +8,11 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     Rectangle::new(Point::new(0, 0), Size::new(160, 128))
-        .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
+        .into_styled(PrimitiveStyle::with_fill(super::theme::BLACK()))
         .draw(target)
         .ok();
 
-    let fg = super::theme::TEXT;
+    let fg = super::theme::TEXT();
     super::font::text(target, "CPS", 64, 40, &FONT_9X18, fg, None);
     super::font::text(target, "PROGRAMMING", 16, 72, &FONT_9X18, fg, None);
 }

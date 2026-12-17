@@ -6,38 +6,35 @@ use embedded_graphics::mono_font::{
     ascii::{FONT_5X8, FONT_6X10, FONT_9X18},
     MonoFont,
 };
-use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use super::theme;
 
-const BG: Rgb565 = theme::BLACK;
-const FG: Rgb565 = theme::TEXT;
-const ACCENT: Rgb565 = theme::BRIGHT;
-const STATUS_BG: Rgb565 = theme::BLACK;
-const AMBER: Rgb565 = theme::BRIGHT;
-const ALERT: Rgb565 = theme::ALERT;
-/// The RX indicator.
-const GREEN: Rgb565 = theme::BRIGHT;
-/// Phosphor green, for the battery and the top of the signal meter.
-const PGREEN: Rgb565 = theme::GREEN;
-const GRAY: Rgb565 = theme::GRAY;
-/// Signal meter: dark amber up to bright amber, then on to phosphor green.
-use theme::METER_RAMP;
-const DIM: Rgb565 = theme::DIM;
-const HAIR: Rgb565 = theme::LINE;
-const SLAVE: Rgb565 = theme::SECOND;
-/// The selected side is drawn inverted: black text on bright amber.
-const INK: Rgb565 = theme::SELECT_TEXT;
+use theme::BLACK as BG;
+use theme::TEXT as FG;
+use theme::BRIGHT as ACCENT;
+use theme::BLACK as STATUS_BG;
+use theme::BRIGHT as AMBER;
+use theme::ALERT as ALERT;
+// The RX indicator.
+use theme::BRIGHT as GREEN;
+// Battery bars.
+use theme::GREEN as PGREEN;
+use theme::GRAY as GRAY;
+use theme::DIM as DIM;
+use theme::LINE as HAIR;
+use theme::SECOND as SLAVE;
+// The selected side is drawn inverted.
+use theme::SELECT_TEXT as INK;
 
 /// Background and text colour for side `i`.
 fn side_colors(app: &app::App, i: usize) -> (Rgb565, Option<Rgb565>) {
     if i == app.master_index() {
-        (theme::SELECT_BG, Some(INK))
+        (theme::SELECT_BG(), Some(INK()))
     } else {
-        (BG, None)
+        (BG(), None)
     }
 }
 
@@ -248,11 +245,11 @@ fn full_redraw<D>(lcd: &mut D, app: &app::App, snap: &Snapshot)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG);
-    fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG);
-    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT);
-    fill(lcd, 0, BAND_TOP1 - 1, SCREEN_W, 1, HAIR);
-    fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR);
+    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG());
+    fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG());
+    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT());
+    fill(lcd, 0, BAND_TOP1 - 1, SCREEN_W, 1, HAIR());
+    fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR());
 
     draw_flags(lcd, app);
     for i in 0..2 {
@@ -263,9 +260,9 @@ where
     }
 
     if app.tx_prohibited() {
-        draw_overlay(lcd, "TX PROHIBITED", ALERT);
+        draw_overlay(lcd, "TX PROHIBITED", ALERT());
     } else if app.no_channels_notice() {
-        draw_overlay(lcd, "NO CHANNELS", AMBER);
+        draw_overlay(lcd, "NO CHANNELS", AMBER());
     }
 }
 
@@ -406,7 +403,7 @@ where
     let width = label.len() as i32 * SMALL_W + 16;
     let x = (SCREEN_W - width) / 2;
     let y = SCREEN_H / 2 - 11;
-    fill(lcd, x, y, width, 22, BG);
+    fill(lcd, x, y, width, 22, BG());
     icons::draw_outline(
         lcd,
         Point::new(x, y),
@@ -431,7 +428,7 @@ fn draw_flags<D>(lcd: &mut D, app: &app::App)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    fill(lcd, 0, 0, FLAGS_W, STATUS_HEIGHT, STATUS_BG);
+    fill(lcd, 0, 0, FLAGS_W, STATUS_HEIGHT, STATUS_BG());
     let baseline = FONT_5X8.baseline as i32 + 2;
     let mut x = 4;
 
@@ -440,8 +437,8 @@ where
         x += 5 * SMALL_W + 5;
     } else {
         for (on, label, color) in [
-            (app.power_save_active(), "PS", DIM),
-            (app.dual_standby_enabled(), "DWR", ACCENT),
+            (app.power_save_active(), "PS", DIM()),
+            (app.dual_standby_enabled(), "DWR", ACCENT()),
         ] {
             if on {
                 text(lcd, label, &FONT_5X8, x, baseline, color);
@@ -450,11 +447,11 @@ where
         }
     }
     if app.vox_enabled() {
-        text(lcd, "VOX", &FONT_5X8, x, baseline, AMBER);
+        text(lcd, "VOX", &FONT_5X8, x, baseline, AMBER());
         x += 4 * TINY_W;
     }
     if app.is_key_locked() {
-        icons::draw_padlock(lcd, x, 2, AMBER);
+        icons::draw_padlock(lcd, x, 2, AMBER());
     }
     let short = app.chan_mode_short();
     text(
@@ -463,7 +460,7 @@ where
         &FONT_5X8,
         FLAGS_W - short.len() as i32 * TINY_W - 2,
         baseline,
-        ACCENT,
+        ACCENT(),
     );
 }
 
@@ -482,7 +479,7 @@ where
         &FONT_6X10,
         4,
         FONT_6X10.baseline as i32 + 2,
-        ALERT,
+        ALERT(),
     );
 }
 
@@ -524,7 +521,7 @@ fn draw_battery<D>(
         0,
         SCREEN_W - FLAGS_W,
         STATUS_HEIGHT,
-        STATUS_BG,
+        STATUS_BG(),
     );
 
     let mut volts: TextBuf<8> = TextBuf::new();
@@ -539,13 +536,13 @@ fn draw_battery<D>(
         &FONT_5X8,
         icon_x - 4 - volts.len() as i32 * TINY_W,
         FONT_5X8.baseline as i32 + 2,
-        GRAY,
+        GRAY(),
     );
     let charge = match bars {
-        0 | 1 => ALERT,
-        _ => PGREEN,
+        0 | 1 => ALERT(),
+        _ => PGREEN(),
     };
-    icons::draw_battery(lcd, icon_x, 1, bars, DIM, charge);
+    icons::draw_battery(lcd, icon_x, 1, bars, DIM(), charge);
 }
 
 // bands
@@ -556,11 +553,11 @@ where
 {
     let master = i == snap.master_index;
     let color = if snap.is_transmitting && master {
-        ALERT
+        ALERT()
     } else if master {
-        ACCENT
+        ACCENT()
     } else {
-        HAIR
+        HAIR()
     };
     fill(lcd, 0, band_top(i), STRIPE_W, BAND_HEIGHT, color);
 }
@@ -602,9 +599,9 @@ fn draw_rx_status<D>(
     let (bg, ink) = side_colors(app, i);
     fill(lcd, CONTENT_X, top, LABEL_X - CONTENT_X, ROW1_H, bg);
     let (label, color) = match text_kind {
-        RxStatusText::Tx => ("TX", ALERT),
-        RxStatusText::Rx => ("RX", ink.unwrap_or(GREEN)),
-        RxStatusText::LastSignal => (">>", ink.unwrap_or(AMBER)),
+        RxStatusText::Tx => ("TX", ALERT()),
+        RxStatusText::Rx => ("RX", ink.unwrap_or(GREEN())),
+        RxStatusText::LastSignal => (">>", ink.unwrap_or(AMBER())),
         RxStatusText::None => return,
     };
     text(
@@ -630,7 +627,7 @@ where
         return;
     }
     if is_master && app.channel_input_len() > 0 {
-        draw_channel_number_input(lcd, app, baseline, ink.unwrap_or(AMBER));
+        draw_channel_number_input(lcd, app, baseline, ink.unwrap_or(AMBER()));
         return;
     }
 
@@ -647,7 +644,7 @@ where
         &FONT_6X10,
         LABEL_X,
         baseline,
-        ink.unwrap_or(DIM),
+        ink.unwrap_or(DIM()),
     );
 
     if app.channel_display_mode() == ChannelDisplayMode::Frequency {
@@ -659,7 +656,7 @@ where
                 name,
                 &FONT_5X8,
                 top + FONT_5X8.baseline as i32 + 3,
-                ink.unwrap_or(DIM),
+                ink.unwrap_or(DIM()),
             );
         }
     }
@@ -678,7 +675,7 @@ where
     let channel_mode = app.side_is_channel_mode(i);
     let name = app.side_name_str(i);
     let has_name = channel_mode && !name.is_empty();
-    let fg = ink.unwrap_or(SLAVE);
+    let fg = ink.unwrap_or(SLAVE());
 
     let freq_hz = if transmitting_here {
         app.side_tx_freq_hz(i)
@@ -687,7 +684,7 @@ where
     };
 
     if is_master && app.freq_input_len() > 0 {
-        draw_freq_input(lcd, app, baseline, ink.unwrap_or(AMBER));
+        draw_freq_input(lcd, app, baseline, ink.unwrap_or(AMBER()));
     } else if !is_master && app.dtmf_dial_active() {
         draw_dtmf_dial_input(lcd, app, y + FONT_6X10.baseline as i32 + 5);
     } else {
@@ -815,7 +812,7 @@ where
             buf.write_str("-").ok();
         }
     }
-    text(lcd, buf.as_str(), &FONT_6X10, MARGIN, baseline_y, AMBER);
+    text(lcd, buf.as_str(), &FONT_6X10, MARGIN, baseline_y, AMBER());
 }
 
 fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
@@ -868,15 +865,15 @@ where
     };
 
     let fields = [
-        (modulation, DIM),
-        (power, FG),
+        (modulation, DIM()),
+        (power, FG()),
         (
             tone_mode_label(app.side_subaudio_tx(i), app.side_subaudio_rx(i)),
-            ACCENT,
+            ACCENT(),
         ),
-        (dir, DIM),
-        (if app.side_wide_band(i) { "WIDE" } else { "NAR" }, DIM),
-        (if app.side_reversed(i) { "R" } else { "" }, ALERT),
+        (dir, DIM()),
+        (if app.side_wide_band(i) { "WIDE" } else { "NAR" }, DIM()),
+        (if app.side_reversed(i) { "R" } else { "" }, ALERT()),
     ];
 
     let mut x = MARGIN;
@@ -886,7 +883,7 @@ where
         }
         // Selected side: everything in ink except the red reverse flag.
         let color = match ink {
-            Some(ink) if color != ALERT => ink,
+            Some(ink) if color != ALERT() => ink,
             _ => color,
         };
         text(lcd, field, &FONT_5X8, x, baseline_y, color);
@@ -921,7 +918,7 @@ where
 {
     let h = (i as i32 + 1).min(SEG_MAX_H);
     let color = fixed.unwrap_or_else(|| {
-        Rgb565::from(RawU16::new(METER_RAMP[(i as usize).min(METER_RAMP.len() - 1)]))
+        theme::meter(i as usize)
     });
     fill(
         lcd,
@@ -954,7 +951,7 @@ fn draw_bar<D>(
                 base_y - h + 1,
                 SEG_W,
                 h,
-                HAIR,
+                HAIR(),
             );
         }
     }
@@ -1043,15 +1040,15 @@ fn draw_meter<D>(
             .map_or(true, |p| (p.level, p.live) != (state.level, state.live));
 
     if mode_changed {
-        fill(lcd, 0, METER_TOP, SCREEN_W, METER_H, BG);
+        fill(lcd, 0, METER_TOP, SCREEN_W, METER_H, BG());
     }
     let base_y = METER_TOP + METER_H - 2;
     let baseline = METER_TOP + FONT_5X8.baseline as i32 + 3;
 
     if state.tx {
         if text_changed {
-            fill(lcd, 0, METER_TOP, MIC_BAR_X - 2, METER_H, BG);
-            text(lcd, "MIC", &FONT_5X8, MARGIN, baseline, ALERT);
+            fill(lcd, 0, METER_TOP, MIC_BAR_X - 2, METER_H, BG());
+            text(lcd, "MIC", &FONT_5X8, MARGIN, baseline, ALERT());
         }
         if level_changed {
             draw_bar(
@@ -1060,14 +1057,14 @@ fn draw_meter<D>(
                 base_y,
                 state.level,
                 MIC_BAR_SEGS,
-                Some(ALERT),
+                Some(ALERT()),
             );
         }
         return;
     }
 
     if text_changed {
-        fill(lcd, 0, METER_TOP, S_METER_BAR_X - 3, METER_H, BG);
+        fill(lcd, 0, METER_TOP, S_METER_BAR_X - 3, METER_H, BG());
         let mut line: TextBuf<20> = TextBuf::new();
         if !state.live {
             line.write_str("LAST ").ok();
@@ -1102,7 +1099,7 @@ fn draw_meter<D>(
             &FONT_5X8,
             MARGIN,
             baseline,
-            if state.live { FG } else { DIM },
+            if state.live { FG() } else { DIM() },
         );
     }
     if level_changed {

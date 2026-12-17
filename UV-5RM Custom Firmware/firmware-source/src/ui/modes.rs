@@ -7,10 +7,10 @@ use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 
-const FG: Rgb565 = super::theme::TEXT;
-const DIM: Rgb565 = super::theme::DIM;
-const ACTIVE: Rgb565 = super::theme::BRIGHT;
-const ALERT: Rgb565 = super::theme::ALERT;
+use super::theme::TEXT as FG;
+use super::theme::DIM as DIM;
+use super::theme::BRIGHT as ACTIVE;
+use super::theme::ALERT as ALERT;
 
 /// Rows: ALL, each band made on the PC, then CUSTOM RANGE.
 struct ModeSource<'a, 'b> {
@@ -96,7 +96,7 @@ fn field<D>(lcd: &mut D, label: &str, value: &str, y: i32, active: bool)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let color = if active { ACTIVE } else { FG };
+    let color = if active { ACTIVE() } else { FG() };
     small(lcd, label, y, color);
     super::font::text(lcd, value, 52, y + 2, &FONT_9X18, color, None);
 }
@@ -130,7 +130,7 @@ where
         0,
         SCREEN_H,
     );
-    small(lcd, "CUSTOM RANGE (MHZ)", 12, FG);
+    small(lcd, "CUSTOM RANGE (MHZ)", 12, FG());
 
     for (stage, label, hz, y) in [(0u8, "START", lo, 40), (1u8, "STOP", hi, 66)] {
         let mut value: TextBuf<8> = TextBuf::new();
@@ -150,10 +150,10 @@ where
     step.write_str(".").ok();
     put_0(&mut step, (snap.step % 100) as u32, 2);
     step.write_str(" KHZ UP/DN").ok();
-    small(lcd, step.as_str(), 90, FG);
+    small(lcd, step.as_str(), 90, FG());
 
     if snap.err {
-        small(lcd, "BAD RANGE, TRY AGAIN", 106, ALERT);
+        small(lcd, "BAD RANGE, TRY AGAIN", 106, ALERT());
     }
-    small(lcd, "MENU NEXT  EXIT BACK", 120, DIM);
+    small(lcd, "MENU NEXT  EXIT BACK", 120, DIM());
 }

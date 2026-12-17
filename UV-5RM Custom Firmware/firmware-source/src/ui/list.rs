@@ -7,12 +7,12 @@ use embedded_graphics::text::Text;
 use super::backdrop::{backdrop_line, draw_backdrop};
 use super::{TextBuf, SCREEN_H, SCREEN_W};
 
-const BG: Rgb565 = super::theme::BLACK;
+use super::theme::BLACK as BG;
 /// Unselected rows: dimmer than the main screen's text.
-const FG: Rgb565 = super::theme::LIST_TEXT;
+use super::theme::LIST_TEXT as FG;
 /// Title: the selected row's colours inverted.
-pub const TITLE_BG: Rgb565 = super::theme::TITLE_BG;
-pub const SELECT_BG: Rgb565 = super::theme::SELECT_BG;
+pub use super::theme::TITLE_BG as TITLE_BG;
+pub use super::theme::SELECT_BG as SELECT_BG;
 
 const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;
@@ -223,7 +223,7 @@ where
         Point::new(0, 0),
         Size::new(SCREEN_W as u32, TITLE_HEIGHT as u32),
     )
-    .into_styled(PrimitiveStyle::with_fill(TITLE_BG))
+    .into_styled(PrimitiveStyle::with_fill(TITLE_BG()))
     .draw(lcd)
     .ok();
     draw_centered(lcd, title, FONT_6X10.baseline as i32 + 2);
@@ -289,12 +289,12 @@ fn draw_row<D>(
 
     let mut line = Line {
         y: row_top,
-        px: [SELECT_BG; SCREEN_W as usize],
+        px: [SELECT_BG(); SCREEN_W as usize],
     };
     for y in row_top..row_top + ROW_HEIGHT {
         line.y = y;
         if is_selected {
-            line.px = [SELECT_BG; SCREEN_W as usize];
+            line.px = [SELECT_BG(); SCREEN_W as usize];
         } else {
             backdrop_line(&mut |addr, buf| source.read_flash(addr, buf), y, &mut line.px);
         }
@@ -306,7 +306,7 @@ fn draw_row<D>(
                 cursor,
                 is_selected && show_arrows,
                 row_top,
-                if is_selected { super::theme::SELECT_TEXT } else { FG },
+                if is_selected { super::theme::SELECT_TEXT() } else { FG() },
             );
         }
         let area = Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, 1));
@@ -367,7 +367,7 @@ where
     Text::new(
         text,
         Point::new(x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, super::theme::TITLE_TEXT),
+        MonoTextStyle::new(&FONT_6X10, super::theme::TITLE_TEXT()),
     )
     .draw(lcd)
     .ok();
@@ -448,7 +448,7 @@ fn draw_cursor_box(
 
     let ch = text.chars().nth(cursor_index).unwrap_or(' ');
     let cursor_x = x0 + cursor_index as i32 * char_w;
-    let inverted = if fg == FG { BG } else { FG };
+    let inverted = if fg == FG() { BG() } else { FG() };
     // The box spans the whole row, so every line of it gets the fill.
     if (row_top..row_top + ROW_HEIGHT).contains(&lcd.y) {
         for x in cursor_x.max(0)..(cursor_x + char_w).min(SCREEN_W) {

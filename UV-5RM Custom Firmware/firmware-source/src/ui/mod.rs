@@ -27,7 +27,7 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, h as u32))
-        .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
+        .into_styled(PrimitiveStyle::with_fill(theme::BLACK()))
         .draw(lcd)
         .ok();
 }
@@ -149,7 +149,7 @@ where
 
     let y = SCREEN_H - 10;
     clear_strip(lcd, y, 10);
-    font::text(lcd, t.as_str(), 1, y + 8, &FONT_6X10, theme::BRIGHT, None);
+    font::text(lcd, t.as_str(), 1, y + 8, &FONT_6X10, theme::BRIGHT(), None);
 }
 
 #[inline(never)]

@@ -20,6 +20,9 @@ const MAX_CHANNEL_NUM: u16 = 1015;
 const SAT_TABLE_BASE: u32 = addr::OVERLAY_DATA_ADDR;
 /// 20 records * 256 bytes, spanning two 4KB sectors.
 const SAT_TABLE_SIZE: u32 = 5120;
+/// Installed themes: one 4KB sector (see `firmware-source/theme.rs`).
+const THEMES_BASE: u32 = crate::ui::theme::scheme::THEMES_ADDR;
+const THEMES_SIZE: u32 = 4096;
 
 pub struct HandshakeDetector {
     matched: usize,
@@ -107,9 +110,22 @@ pub fn run_session(
                 frame.addr,
                 &frame.data[..frame.len],
             ),
-            frame::CMD_SAT_WRITE => {
-                handle_sat_write(app, frame.addr, &frame.data[..frame.len])
-            }
+            frame::CMD_SAT_WRITE => handle_table_write(
+                app,
+                frame.cmd,
+                SAT_TABLE_BASE,
+                SAT_TABLE_SIZE,
+                frame.addr,
+                &frame.data[..frame.len],
+            ),
+            frame::CMD_THEME_WRITE => handle_table_write(
+                app,
+                frame.cmd,
+                THEMES_BASE,
+                THEMES_SIZE,
+                frame.addr,
+                &frame.data[..frame.len],
+            ),
             frame::CMD_READ_FLASH_RAW => handle_read_flash_raw(app, frame.addr),
             frame::CMD_END => {
                 send_response(frame::CMD_END, frame.addr, &[]);
@@ -330,26 +346,34 @@ fn handle_app_write(
     send_response(frame::CMD_APP_WRITE, wire_addr, &[]);
 }
 
-fn handle_sat_write(app: &mut App<'_>, wire_addr: u16, data: &[u8]) {
+/// Writes one 512-byte chunk of a flash table (satellites, themes), erasing
+/// the table when its first chunk arrives.
+fn handle_table_write(
+    app: &mut App<'_>,
+    cmd: u8,
+    base: u32,
+    size: u32,
+    wire_addr: u16,
+    data: &[u8],
+) {
     let offset = wire_addr as u32;
     let ok = offset.is_multiple_of(frame::SAT_CHUNK)
         && data.len() == frame::SAT_CHUNK as usize
-        && offset + frame::SAT_CHUNK <= SAT_TABLE_SIZE;
+        && offset + frame::SAT_CHUNK <= size;
     if !ok {
         send_error(wire_addr, frame::ERR_BAD_ADDR);
         return;
     }
     if offset == 0 {
         let storage = app.storage_mut();
-        let mut sector = SAT_TABLE_BASE;
-        let end = SAT_TABLE_BASE + SAT_TABLE_SIZE;
-        while sector < end {
+        let mut sector = base;
+        while sector < base + size {
             storage.norflash.erase_sector(sector);
             sector += SECTOR_SIZE;
         }
     }
-    app.storage_mut().write_raw(SAT_TABLE_BASE + offset, data);
-    send_response(frame::CMD_SAT_WRITE, wire_addr, &[]);
+    app.storage_mut().write_raw(base + offset, data);
+    send_response(cmd, wire_addr, &[]);
 }
 
 const FLASH_CHIP_SIZE: u32 = 0x20_0000;

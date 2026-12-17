@@ -1239,7 +1239,7 @@ fn test_menus() {
         shot(name);
         // Backdrop pixels: anything the list doesn't paint itself.
         use embedded_graphics::pixelcolor::IntoStorage;
-        let own = [0x0000, 0xFFFF, ui::list::TITLE_BG.into_storage(), ui::list::SELECT_BG.into_storage()];
+        let own = [0x0000, 0xFFFF, ui::list::TITLE_BG().into_storage(), ui::list::SELECT_BG().into_storage()];
         let backdrop = sim().fb.iter().filter(|p| !own.contains(p)).count();
         check(backdrop > 2000, &format!("{name}: logo visible behind the list"));
         // Moving the cursor must repaint only two rows, and match a full draw.
@@ -2645,6 +2645,7 @@ fn test_font() {
 }
 
 fn main() {
+    ui::theme::reset();
     test_font();
     test_txlab();
     test_repeater();
