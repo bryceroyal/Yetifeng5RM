@@ -12,19 +12,19 @@ use embedded_graphics::text::Text;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-#[path = "../apps_new/rptfind/src/logic.rs"]
+#[path = "../../firmware-source/apps/rptfind/src/logic.rs"]
 mod rptfind;
-#[path = "../apps_new/bandsweep/src/logic.rs"]
+#[path = "../../firmware-source/apps/bandsweep/src/logic.rs"]
 mod bandsweep;
-#[path = "../apps_new/foxhunt/src/logic.rs"]
+#[path = "../../firmware-source/apps/foxhunt/src/logic.rs"]
 mod foxhunt;
-#[path = "../apps_new/qtscan2/src/logic.rs"]
+#[path = "../../firmware-source/apps/qtscan2/src/logic.rs"]
 mod qtscan2;
-#[path = "../apps_new/search2/src/logic.rs"]
+#[path = "../../firmware-source/apps/search2/src/logic.rs"]
 mod search2;
-#[path = "../apps_new/textapp/src/logic.rs"]
+#[path = "../../firmware-source/apps/textapp/src/logic.rs"]
 mod textapp;
-#[path = "../apps_new/txlab/src/logic.rs"]
+#[path = "../../firmware-source/apps/txlab/src/logic.rs"]
 mod txlab;
 
 mod flash_map {
@@ -62,7 +62,11 @@ pub mod ui {
         }
     }
 
-    impl<const N: usize> core::fmt::Write for TextBuf<N> {
+    pub trait Sink {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result;
+    }
+
+    impl<const N: usize> Sink for TextBuf<N> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
             let bytes = s.as_bytes();
             let n = bytes.len().min(N - self.len);
@@ -74,6 +78,10 @@ pub mod ui {
 
     #[path = "../../../firmware-source/src/ui/backdrop.rs"]
     pub mod backdrop;
+    #[path = "../../../firmware-source/src/ui/theme.rs"]
+    pub mod theme;
+    #[path = "../../../firmware-source/src/ui/font.rs"]
+    pub mod font;
     #[path = "../../../firmware-source/src/ui/list.rs"]
     pub mod list;
 }
@@ -1182,10 +1190,10 @@ impl ui::list::ListSource for Menu {
         let off = (addr - flash_map::addr::BOOT_LOGO_ADDR) as usize;
         buf.copy_from_slice(&self.logo[off..off + buf.len()]);
     }
-    fn label(&mut self, i: usize, w: &mut dyn core::fmt::Write) {
+    fn label(&mut self, i: usize, w: &mut dyn ui::Sink) {
         let _ = w.write_str(self.rows[i].0);
     }
-    fn value(&mut self, i: usize, w: &mut dyn core::fmt::Write) -> bool {
+    fn value(&mut self, i: usize, w: &mut dyn ui::Sink) -> bool {
         match self.rows[i].1 {
             Some(v) => {
                 let _ = w.write_str(v);
@@ -2585,7 +2593,59 @@ fn test_txlab() {
     check(chip().regs == before, "every register as found");
 }
 
+
+// The firmware's own text renderer must draw exactly what embedded-graphics'
+// text drawing did: every character of every font, transparent and opaque,
+// including text that runs off the screen's edges.
+fn test_font() {
+    use embedded_graphics::mono_font::MonoTextStyleBuilder;
+    println!("text renderer");
+    reset(146_520_000);
+    let all: String = (32u8..127).map(|b| b as char).collect();
+    let fonts: [(&str, &MonoFont<'_>); 3] = [("5x8", &FONT_5X8), ("6x10", &FONT_6X10), ("9x18", &FONT_9X18)];
+    let (fg, bg) = (Rgb565::new(25, 27, 0), Rgb565::new(3, 9, 20));
+    let backdrop = |s: &mut Sim| {
+        for (i, p) in s.fb.iter_mut().enumerate() {
+            *p = (i as u16).wrapping_mul(2654) ^ 0x5A5A;
+        }
+    };
+    for (name, f) in fonts {
+        let fh = f.character_size.height as i32;
+        for opaque in [false, true] {
+            let mut bad = 0;
+            let mut cases = 0;
+            // Rows of all characters, plus strings hanging off every edge.
+            let mut runs: Vec<(String, i32, i32)> = Vec::new();
+            for (k, chunk) in all.as_bytes().chunks(160 / f.character_size.width as usize).enumerate() {
+                runs.push((String::from_utf8(chunk.to_vec()).unwrap(), 0, f.baseline as i32 + k as i32 * fh));
+            }
+            runs.push(("EDGE TEST".into(), -7, 40));
+            runs.push(("EDGE TEST".into(), 120, 60));
+            runs.push(("EDGE TEST".into(), 20, 3));
+            runs.push(("EDGE TEST".into(), 20, 127 + f.baseline as i32 - fh + 3));
+            for (text, x, base) in runs {
+                cases += 1;
+                backdrop(sim());
+                let style = if opaque {
+                    MonoTextStyleBuilder::new().font(f).text_color(fg).background_color(bg).build()
+                } else {
+                    MonoTextStyleBuilder::new().font(f).text_color(fg).build()
+                };
+                Text::new(&text, Point::new(x, base), style).draw(sim()).ok();
+                let want = sim().fb.clone();
+                backdrop(sim());
+                ui::font::text(sim(), &text, x, base, f, fg, if opaque { Some(bg) } else { None });
+                if sim().fb != want {
+                    bad += 1;
+                }
+            }
+            check(bad == 0, &format!("{name} {}: matches embedded-graphics ({cases} strings)", if opaque { "opaque" } else { "transparent" }));
+        }
+    }
+}
+
 fn main() {
+    test_font();
     test_txlab();
     test_repeater();
     test_sweep();

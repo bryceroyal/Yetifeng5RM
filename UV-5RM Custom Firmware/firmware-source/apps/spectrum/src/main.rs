@@ -16,15 +16,19 @@ const KEY_SIDE2: u8 = 20;
 
 const F5: u8 = 0; // 5x8
 
-const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xCB60;
-const GRAY: u16 = 0x8A40;
-const GRID: u16 = 0x38E0;
-const TRACE: u16 = 0xCB60; // bright green
-const PEAKLINE: u16 = 0x8A40; // dim yellow
-const TRIGLINE: u16 = 0xF800; // red
-const MARKER: u16 = 0xFD00; // yellow
-const CYAN: u16 = 0xCB60;
+/// The colour scheme, shared with the firmware and the other apps.
+#[path = "../../../theme.rs"]
+mod theme;
+
+const BLACK: u16 = theme::BLACK;
+const WHITE: u16 = theme::TEXT;
+const GRAY: u16 = theme::DIM;
+const GRID: u16 = theme::LINE;
+const TRACE: u16 = theme::TEXT; // bright green
+const PEAKLINE: u16 = theme::DIM; // dim yellow
+const TRIGLINE: u16 = theme::RED; // red
+const MARKER: u16 = theme::BRIGHT; // yellow
+const CYAN: u16 = theme::TEXT;
 
 const SCREEN_W: usize = 160;
 const HEADER_Y: i16 = 1;

@@ -6,11 +6,10 @@ use bf5rh_abi::{
 };
 use cortex_m::peripheral::{SCB, SYST};
 use embedded_graphics::mono_font::ascii::{FONT_5X8, FONT_6X10, FONT_9X18};
-use embedded_graphics::mono_font::{MonoFont, MonoTextStyleBuilder};
+use embedded_graphics::mono_font::MonoFont;
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle};
-use embedded_graphics::text::Text;
 
 use super::convert::{
     modulation_from_raw, power_from_raw, power_to_raw, subaudio_from_code,
@@ -185,9 +184,9 @@ pub(crate) fn slot_valid(app: &mut App, slot: u8) -> bool {
         && hdr.segment(0).is_some()
 }
 
-pub(crate) fn slot_name(app: &mut App, slot: u8, w: &mut dyn core::fmt::Write) {
+pub(crate) fn slot_name(app: &mut App, slot: u8, w: &mut dyn crate::ui::Sink) {
     if !slot_valid(app, slot) {
-        let _ = write!(w, "EMPTY");
+        let _ = w.write_str("EMPTY");
         return;
     }
     let hdr = peek_header(app, slot);
@@ -576,17 +575,8 @@ fn draw_text_with_font(
     fg: Rgb565,
     bg: Rgb565,
 ) -> u16 {
-    let style = MonoTextStyleBuilder::new()
-        .font(font)
-        .text_color(fg)
-        .background_color(bg)
-        .build();
     let baseline_y = y as i32 + font.baseline as i32;
-    Text::new(s, Point::new(x as i32, baseline_y), style)
-        .draw(lcd)
-        .ok();
-    (x as i32 + font.character_size.width as i32 * s.len() as i32)
-        as u16
+    crate::ui::font::text(lcd, s, x as i32, baseline_y, font, fg, Some(bg)) as u16
 }
 
 #[inline(never)]
@@ -793,12 +783,11 @@ extern "C" fn api_nor_erase_sector(addr: u32) -> bool {
 
 #[inline(never)]
 extern "C" fn api_fmt_u32(v: u32, out: *mut u8) -> u16 {
-    use core::fmt::Write;
     if out.is_null() {
         return 0;
     }
     let mut buf: crate::ui::TextBuf<10> = crate::ui::TextBuf::new();
-    let _ = write!(buf, "{v}");
+    crate::ui::put_dec(&mut buf, v);
     let s = buf.as_str().as_bytes();
     unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), out, s.len()) };
     s.len() as u16
@@ -806,14 +795,16 @@ extern "C" fn api_fmt_u32(v: u32, out: *mut u8) -> u16 {
 
 #[inline(never)]
 extern "C" fn api_fmt_freq(hz: u32, out: *mut u8) -> u16 {
-    use core::fmt::Write;
+    use crate::ui::Sink;
     if out.is_null() {
         return 0;
     }
     let mhz = hz / 1_000_000;
     let frac = (hz % 1_000_000) / 10;
     let mut buf: crate::ui::TextBuf<16> = crate::ui::TextBuf::new();
-    let _ = write!(buf, "{mhz}.{frac:05}");
+    crate::ui::put_dec(&mut buf, mhz);
+    let _ = buf.write_str(".");
+    crate::ui::put_0(&mut buf, frac, 5);
     let s = buf.as_str().as_bytes();
     unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), out, s.len()) };
     s.len() as u16
@@ -891,7 +882,7 @@ impl<'a> ListSource for BufferListSource<'a> {
         app_ref().storage_mut().read_raw(addr, buf);
     }
 
-    fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write) {
+    fn label(&mut self, index: usize, w: &mut dyn crate::ui::Sink) {
         if let Some(row) = self.window_row(index) {
             let end = row
                 .label
@@ -902,7 +893,7 @@ impl<'a> ListSource for BufferListSource<'a> {
         }
     }
 
-    fn value(&mut self, index: usize, w: &mut dyn core::fmt::Write) -> bool {
+    fn value(&mut self, index: usize, w: &mut dyn crate::ui::Sink) -> bool {
         if let Some(row) = self.window_row(index) {
             if row.has_value {
                 let end = row
@@ -1014,7 +1005,7 @@ extern "C" fn api_subaudio_code_of_index(v: i32) -> u16 {
 
 #[inline(never)]
 extern "C" fn api_subaudio_format(v: i32, out: *mut u8, cap: u16) -> u16 {
-    use core::fmt::Write;
+    use crate::ui::Sink;
     if out.is_null() || cap == 0 {
         return 0;
     }
@@ -1022,18 +1013,18 @@ extern "C" fn api_subaudio_format(v: i32, out: *mut u8, cap: u16) -> u16 {
     let mut buf: crate::ui::TextBuf<16> = crate::ui::TextBuf::new();
     match sub {
         crate::device::radio::SubAudio::None => {
-            let _ = write!(buf, "OFF");
+            let _ = buf.write_str("OFF");
         }
         crate::device::radio::SubAudio::Ctcss(hz) => {
-            let _ = write!(buf, "{}.{}Hz", hz / 10, hz % 10);
+            crate::ui::put_dec(&mut buf, (hz / 10) as u32);
+            let _ = buf.write_str(".");
+            crate::ui::put_dec(&mut buf, (hz % 10) as u32);
+            let _ = buf.write_str("Hz");
         }
         crate::device::radio::SubAudio::Dcs { code, inverted } => {
-            let _ = write!(
-                buf,
-                "D{:03o}{}",
-                code,
-                if inverted { "I" } else { "N" }
-            );
+            let _ = buf.write_str("D");
+            crate::ui::put_num(&mut buf, code as u32, 3, b'0', 8);
+            let _ = buf.write_str(if inverted { "I" } else { "N" });
         }
     }
     let s = buf.as_str().as_bytes();

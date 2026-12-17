@@ -9,10 +9,14 @@ const KEY_UP: u8 = 14;
 const KEY_DOWN: u8 = 15;
 const KEY_AB: u8 = 17;
 
-const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xCB60;
-const GRAY: u16 = 0x8A40;
-const GREEN: u16 = 0xFD00;
+/// The colour scheme, shared with the firmware and the other apps.
+#[path = "../../../theme.rs"]
+mod theme;
+
+const BLACK: u16 = theme::BLACK;
+const WHITE: u16 = theme::TEXT;
+const GRAY: u16 = theme::DIM;
+const GREEN: u16 = theme::BRIGHT;
 
 const F6: u8 = 1; // 6x10
 const F9: u8 = 2; // 9x18
