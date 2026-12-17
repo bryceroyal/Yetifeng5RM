@@ -125,7 +125,8 @@ class FakeRadio {
     const sc = n => starter.chans.find(c => c.num === n);
     const inBand = (c) => starter.bands.filter((b, i) => c.bands >> i & 1).map(b => b.short).join("+");
     out.defaults_bands = starter.bands.map(b => `${b.name}=${b.short}`).join(",") + " | channels=" + starter.chans.length;
-    out.defaults_samples = [1, 7, 8, 15, 22, 29, 30, 33, 35, 50].map(n => { const c = sc(n); return `${c.num} ${c.name} ${fmtFreq(c.freq)} ${c.duplex || "simplex"} ${c.mode} ${POWER_NAMES[c.powerRaw]} ${inBand(c)}`; });
+    out.defaults_samples = [1, 7, 8, 11, 12, 19, 26, 33, 34, 37, 39, 54].map(n => { const c = sc(n); return `${c.num} ${c.name} ${fmtFreq(c.freq)} ${c.duplex || "simplex"} ${c.mode} ${POWER_NAMES[c.powerRaw]} ${inBand(c)} ${c.skip === "S" ? "no-scan" : "scan"}`; });
+    out.defaults_scan = starter.chans.filter(c => c.skip === "S").map(c => c.name).join(",");
     out.defaults_valid = starter.chans.every(c => !validate(c));
     out.defaults_all_banded = starter.chans.every(c => c.bands);
     out.defaults_all_rx_only = starter.chans.every(c => c.duplex === "off" && txHz(c) === null)
@@ -139,7 +140,7 @@ class FakeRadio {
     out.encoder_matches_dump = mism.length === 0;
     out.encoder_mismatches = mism.slice(0, 12);
     out.test_bands = fresh.bands.map(b => b.short).join(",");
-    out.ch8_bands = fresh.bands.filter((b, i) => fresh.chans.find(c => c.num === 8).bands >> i & 1).map(b => b.short).join(",");
+    out.ch12_bands = fresh.bands.filter((b, i) => fresh.chans.find(c => c.num === 12).bands >> i & 1).map(b => b.short).join(",");
     out.ch60_bands = fresh.chans.find(c => c.num === 60).bands;
     out.band_record = [...encodeBand({ name: "WEATHER", short: "WX" })].map(x => x.toString(16).padStart(2, "0")).join("");
     out.band_records_roundtrip = JSON.stringify(decodeBands(t0)) === JSON.stringify(fresh.bands);
@@ -181,7 +182,8 @@ class FakeRadio {
     // Only what's on the radio: no notes or anything else from the defaults.
     out.read_exact_no_defaults = chans.every(c => !c.note) && csvBase === null;
     // Use defaults then fills them in, still aimed at this radio.
-    $("useDefaults").click();
+    const pick = v => { $("useDefaults").value = v; $("useDefaults").dispatchEvent(new Event("change")); };
+    pick("replace");
     out.use_defaults = chans.length + "/" + bands.length + " radio=" + !!radioTable + " dirty=" + dirty + " | " + notice().slice(0, 40);
     $("uploadBtn").click(); await settle();
     out.use_defaults_confirm = $("confirmText").textContent;
@@ -189,6 +191,28 @@ class FakeRadio {
     $("startRadio").click(); await settle();
     $("uploadBtn").click(); await settle();
     out.same_notice = notice(); out.same_writes = r.writes;
+
+    /* 5b. Add defaults one set at a time, to an empty radio. */
+    const blank = new FakeRadio(new Uint8Array(TABLE_BYTES).fill(0xFF)); useRadio(blank);
+    showStart(); $("startRadio").click(); await settle();
+    out.add_empty = chans.length + "/" + bands.length;
+    pick("WEATHER");
+    out.add_wx = chans.length + " nums=" + chans[0].num + "-" + chans[chans.length - 1].num + " bands=" + bands.map(b => b.short) + " scan=" + chans.filter(c => c.skip !== "S").length + " | " + notice().slice(0, 50);
+    pick("GMRS");
+    const g = chans.filter(c => c.name.startsWith("GMRS"));
+    out.add_gmrs = g.length + " nums=" + g[0].num + "-" + g[g.length - 1].num + " bands=" + bands.map(b => b.short) + " mask=" + g[0].bands;
+    pick("GMRS");
+    out.add_gmrs_again = chans.length + " | " + notice();
+    pick("*");
+    out.add_all = chans.length + " bands=" + bands.map(b => b.short) + " | " + notice().slice(0, 70);
+    $("undoBtn").click();
+    out.add_undo = chans.length + " bands=" + bands.map(b => b.short);
+    pick("MURS"); pick("PMR446");
+    out.add_murs_pmr = chans.length + " bands=" + bands.map(b => b.short) + " all_rx_only=" + chans.every(c => c.duplex === "off");
+    $("uploadBtn").click(); await settle();
+    $("confirmYes").click(); await sleep(0); await settle();
+    out.add_written = notice().slice(0, 25) + " | radio bands=" + decodeBands(blank.flash).map(b => b.short) + " ch12=" + decode(blank.flash, 11).name + " ch54=" + decode(blank.flash, 53).name;
+    useRadio(new FakeRadio(withBands())); showStart(); $("startRadio").click(); await settle();
 
     /* 6. One edit: only its sector is rewritten, backup first, band records untouched. */
     r = new FakeRadio(withBands()); useRadio(r);
@@ -233,7 +257,7 @@ class FakeRadio {
     /* 8. Delete a band: keep or delete its channels; later bands' bits shift down; undo. */
     builtin();
     const n0 = chans.length, gmrsBit = bands.findIndex(b => b.short === "GMRS");
-    const murs = chans.find(c => c.num === 30);
+    const murs = chans.find(c => c.num === 34);
     out.murs_before = murs.bands;
     barButton("GMRS", "Delete").click();
     out.del_dialog = $("bandDelDlg").open + " | " + $("bandDelText").textContent.slice(0, 22);
@@ -257,8 +281,11 @@ class FakeRadio {
     $("undoBtn").click();
     out.row_undo = chans.some(c => c.num === 3);
     out.loose_bar = !!bar("Not in a band") && bar("Not in a band").textContent.includes("Scans only under ALL");
-    bar("WEATHER").querySelector("summary input").click();
-    out.band_untick = chans.filter(c => c.bands & 1).every(c => c.skip === "S");
+    // Weather starts unscanned, so its bar is unticked; ticking it scans them all.
+    const wxBox = bar("WEATHER").querySelector("summary input");
+    out.wx_bar_starts_unticked = !wxBox.checked;
+    wxBox.click();
+    out.band_tick = chans.filter(c => c.bands & 1).every(c => c.skip === "");
 
     /* 10. Saved files keep bands; files without bands have none. */
     builtin();
@@ -426,7 +453,18 @@ class FakeRadio {
     const rOld = new FakeRadio(withBands()); rOld.noThemes = true; useRadio(rOld);
     $("thWrite").click(); await settle();
     out.themes_old_fw = $("themesErr").textContent.slice(0, 40);
-    $("thClose").click();
+    // Cancel, the X and Esc all close and undo changes made since opening.
+    themes = builtinThemes(); thSel = 0; $("thClose").click(); $("themesBtn").click();
+    const bg0 = themes[0].c.background;
+    const code2 = $("thRoles").querySelector("input.code"); code2.value = "F800"; code2.dispatchEvent(new Event("change"));
+    $("thName").value = "CHANGED"; $("thName").dispatchEvent(new Event("input"));
+    $("thX").click();
+    out.themes_x_reverts = !$("themesDlg").open + " " + (themes[0].c.background === bg0) + " " + themes[0].name;
+    $("themesBtn").click(); $("thDel").click();
+    $("themesDlg").dispatchEvent(new Event("cancel", { cancelable: true }));
+    out.themes_esc_reverts = !$("themesDlg").open + " count=" + themes.length;
+    $("themesBtn").click(); $("thAdd").click(); $("thClose").click();
+    out.themes_cancel_reverts = !$("themesDlg").open + " count=" + themes.length + " label=" + $("thClose").textContent;
     out.done = true;
   } catch (e) { out.ERROR = e.stack || String(e); }
   $("testout").textContent = "RESULT" + JSON.stringify(out) + "ENDRESULT";
