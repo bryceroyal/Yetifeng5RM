@@ -1,15 +1,11 @@
 use super::{TextBuf, SCREEN_H, SCREEN_W};
 use crate::flash_map::{self, Settings};
-use core::fmt::Write as _;
+use super::{put_0, put_dec, put_num, Sink};
 use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::mono_font::{
-    ascii::{FONT_6X10, FONT_9X18},
-    MonoTextStyle,
-};
+use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
-use embedded_graphics::text::Text;
 
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
@@ -53,26 +49,14 @@ fn text_big<D>(lcd: &mut D, s: &str, x: i32, baseline: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Text::new(
-        s,
-        Point::new(x, baseline),
-        MonoTextStyle::new(&FONT_9X18, color),
-    )
-    .draw(lcd)
-    .ok();
+    super::font::text(lcd, s, x, baseline, &FONT_9X18, color, None);
 }
 
 fn text_small<D>(lcd: &mut D, s: &str, x: i32, baseline: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Text::new(
-        s,
-        Point::new(x, baseline),
-        MonoTextStyle::new(&FONT_6X10, color),
-    )
-    .draw(lcd)
-    .ok();
+    super::font::text(lcd, s, x, baseline, &FONT_6X10, color, None);
 }
 
 fn centered(text: &str, char_w: i32) -> i32 {
@@ -139,7 +123,10 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     let mut line: TextBuf<8> = TextBuf::new();
-    write!(line, "{}.{:02}V", voltage_cv / 100, voltage_cv % 100).ok();
+    put_dec(&mut line, (voltage_cv / 100) as u32);
+    line.write_str(".").ok();
+    put_0(&mut line, (voltage_cv % 100) as u32, 2);
+    line.write_str("V").ok();
     let line = line.as_str();
     text_big(lcd, line, centered(line, BIG_W), GAUGE_Y, FG);
 
@@ -179,7 +166,8 @@ where
     //     other => write!(chip, "RFIC {other:04X}"),
     // }
     //     .ok();
-    write!(chip, "0x{chip_id:04X}").ok();
+    chip.write_str("0x").ok();
+    put_num(&mut chip, chip_id as u32, 4, b'0', 16);
     text_small(lcd, chip.as_str(), 7, FOOTER_BASELINE, DIM);
 
     let ver = crate::app::FIRMWARE_VERSION;

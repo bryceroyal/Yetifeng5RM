@@ -1,6 +1,5 @@
 use embedded_graphics::mono_font::{ascii::FONT_6X10, MonoTextStyle};
-use embedded_graphics::image::GetPixel;
-use embedded_graphics::pixelcolor::{BinaryColor, Rgb565};
+use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
@@ -8,12 +7,12 @@ use embedded_graphics::text::Text;
 use super::backdrop::{backdrop_line, draw_backdrop};
 use super::{TextBuf, SCREEN_H, SCREEN_W};
 
-const BG: Rgb565 = Rgb565::BLACK;
+const BG: Rgb565 = super::theme::BLACK;
 /// Unselected rows: dimmer than the main screen's text.
-const FG: Rgb565 = Rgb565::new(20, 21, 0); // 0xA2A0
+const FG: Rgb565 = super::theme::LIST_TEXT;
 /// Title: the selected row's colours inverted.
-pub const TITLE_BG: Rgb565 = Rgb565::BLACK;
-pub const SELECT_BG: Rgb565 = Rgb565::new(31, 40, 0); // 0xFD00, black text
+pub const TITLE_BG: Rgb565 = super::theme::TITLE_BG;
+pub const SELECT_BG: Rgb565 = super::theme::SELECT_BG;
 
 const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;
@@ -30,8 +29,8 @@ pub(crate) trait ListSource {
     fn row_count(&mut self) -> usize;
     /// Raw flash read, for the menu backdrop.
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]);
-    fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write);
-    fn value(&mut self, _index: usize, _w: &mut dyn core::fmt::Write) -> bool {
+    fn label(&mut self, index: usize, w: &mut dyn super::Sink);
+    fn value(&mut self, _index: usize, _w: &mut dyn super::Sink) -> bool {
         false
     }
     fn cursor(&mut self, _index: usize) -> Option<usize> {
@@ -307,7 +306,7 @@ fn draw_row<D>(
                 cursor,
                 is_selected && show_arrows,
                 row_top,
-                if is_selected { BG } else { FG },
+                if is_selected { super::theme::SELECT_TEXT } else { FG },
             );
         }
         let area = Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, 1));
@@ -368,7 +367,7 @@ where
     Text::new(
         text,
         Point::new(x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, SELECT_BG),
+        MonoTextStyle::new(&FONT_6X10, super::theme::TITLE_TEXT),
     )
     .draw(lcd)
     .ok();
@@ -385,16 +384,12 @@ fn line_text(line: &mut Line, text: &str, x: i32, baseline: i32, fg: Rgb565) {
     if gy < 0 || gy >= h {
         return;
     }
-    let per_row = font.image.size().width as i32 / w;
     let mut cx = x;
     for c in text.chars() {
-        let g = font.glyph_mapping.index(c) as i32;
-        let (ox, oy) = ((g % per_row) * w, (g / per_row) * h);
+        let g = super::font::glyph(font, c);
         for dx in 0..w {
             let px = cx + dx;
-            if (0..SCREEN_W).contains(&px)
-                && font.image.pixel(Point::new(ox + dx, oy + gy)) == Some(BinaryColor::On)
-            {
+            if (0..SCREEN_W).contains(&px) && super::font::lit(font, g, dx, gy) {
                 line.px[px as usize] = fg;
             }
         }

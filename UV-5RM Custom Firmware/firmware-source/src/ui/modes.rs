@@ -2,17 +2,15 @@ use super::backdrop::draw_backdrop;
 use super::list::{draw_list, Cache, ListSource};
 use super::{TextBuf, SCREEN_H};
 use crate::app::{self, band_count, band_label, label_str, menu_row, BAND_NAME};
-use core::fmt::Write as _;
+use super::{put_0, put_dec, Sink};
 use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
-use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
-use embedded_graphics::text::Text;
 
-const FG: Rgb565 = Rgb565::new(25, 27, 0);
-const DIM: Rgb565 = Rgb565::new(17, 18, 0);
-const ACTIVE: Rgb565 = Rgb565::new(31, 40, 0);
-const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
+const FG: Rgb565 = super::theme::TEXT;
+const DIM: Rgb565 = super::theme::DIM;
+const ACTIVE: Rgb565 = super::theme::BRIGHT;
+const ALERT: Rgb565 = super::theme::ALERT;
 
 /// Rows: ALL, each band made on the PC, then CUSTOM RANGE.
 struct ModeSource<'a, 'b> {
@@ -30,7 +28,7 @@ impl<'a, 'b> ListSource for ModeSource<'a, 'b> {
         self.app.storage_mut().read_raw(addr, buf);
     }
 
-    fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write) {
+    fn label(&mut self, index: usize, w: &mut dyn Sink) {
         if index == 0 {
             let _ = w.write_str("ALL");
         } else if index <= self.count as usize {
@@ -42,7 +40,7 @@ impl<'a, 'b> ListSource for ModeSource<'a, 'b> {
         }
     }
 
-    fn value(&mut self, index: usize, w: &mut dyn core::fmt::Write) -> bool {
+    fn value(&mut self, index: usize, w: &mut dyn Sink) -> bool {
         if index == self.current {
             let _ = w.write_str("*");
             true
@@ -91,9 +89,7 @@ fn small<D>(lcd: &mut D, s: &str, y: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Text::new(s, Point::new(4, y), MonoTextStyle::new(&FONT_6X10, color))
-        .draw(lcd)
-        .ok();
+    super::font::text(lcd, s, 4, y, &FONT_6X10, color, None);
 }
 
 fn field<D>(lcd: &mut D, label: &str, value: &str, y: i32, active: bool)
@@ -102,9 +98,7 @@ where
 {
     let color = if active { ACTIVE } else { FG };
     small(lcd, label, y, color);
-    Text::new(value, Point::new(52, y + 2), MonoTextStyle::new(&FONT_9X18, color))
-        .draw(lcd)
-        .ok();
+    super::font::text(lcd, value, 52, y + 2, &FONT_9X18, color, None);
 }
 
 pub fn draw_range<D>(lcd: &mut D, app: &mut app::App, cache: &mut RangeCache)
@@ -141,15 +135,21 @@ where
     for (stage, label, hz, y) in [(0u8, "START", lo, 40), (1u8, "STOP", hi, 66)] {
         let mut value: TextBuf<8> = TextBuf::new();
         if snap.stage == stage && snap.typed_len > 0 {
-            write!(value, "{}", typed.as_str()).ok();
+            value.write_str(typed.as_str()).ok();
         } else {
-            write!(value, "{}.{:03}", hz / 1_000_000, hz / 1000 % 1000).ok();
+            put_dec(&mut value, hz / 1_000_000);
+            value.write_str(".").ok();
+            put_0(&mut value, hz / 1000 % 1000, 3);
         }
         field(lcd, label, value.as_str(), y, snap.stage == stage);
     }
 
     let mut step: TextBuf<20> = TextBuf::new();
-    write!(step, "STEP {}.{:02} KHZ UP/DN", snap.step / 100, snap.step % 100).ok();
+    step.write_str("STEP ").ok();
+    put_dec(&mut step, (snap.step / 100) as u32);
+    step.write_str(".").ok();
+    put_0(&mut step, (snap.step % 100) as u32, 2);
+    step.write_str(" KHZ UP/DN").ok();
     small(lcd, step.as_str(), 90, FG);
 
     if snap.err {

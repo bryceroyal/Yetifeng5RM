@@ -1,6 +1,8 @@
 pub(crate) mod boot;
 pub(crate) mod cps;
 mod backdrop;
+pub(crate) mod font;
+pub(crate) mod theme;
 mod icons;
 mod launcher;
 mod list;
@@ -69,11 +71,46 @@ fn text_push(buf: &mut [u8], len: &mut usize, bytes: &[u8]) {
     *len += n;
 }
 
-impl<const N: usize> core::fmt::Write for TextBuf<N> {
+/// Somewhere to append text. Stands in for `core::fmt::Write`: a
+/// `dyn fmt::Write` keeps `write_fmt`, and with it about 3 KB of formatting
+/// code, in the firmware even when nothing formats.
+pub trait Sink {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result;
+}
+
+impl<const N: usize> Sink for TextBuf<N> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         text_push(&mut self.buf, &mut self.len, s.as_bytes());
         Ok(())
     }
+}
+
+/// `v` in `base` (8, 10 or 16, upper case), padded on the left with `pad`
+/// to at least `width` characters. The firmware's only number formatter.
+#[inline(never)]
+pub fn put_num(w: &mut dyn Sink, mut v: u32, width: u8, pad: u8, base: u32) {
+    let mut b = [pad; 10];
+    let mut i = b.len();
+    loop {
+        i -= 1;
+        b[i] = b"0123456789ABCDEF"[(v % base) as usize];
+        v /= base;
+        if v == 0 || i == 0 {
+            break;
+        }
+    }
+    let start = i.min(b.len().saturating_sub(width as usize));
+    let _ = w.write_str(ascii_str(&b[start..]));
+}
+
+/// `v` in decimal.
+pub fn put_dec(w: &mut dyn Sink, v: u32) {
+    put_num(w, v, 0, b'0', 10);
+}
+
+/// `v` in decimal, zero-padded to `width` digits.
+pub fn put_0(w: &mut dyn Sink, v: u32, width: u8) {
+    put_num(w, v, width, b'0', 10);
 }
 
 pub struct UiState {
@@ -101,23 +138,18 @@ fn draw_stack_probe<D>(lcd: &mut D)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    use core::fmt::Write;
-    use embedded_graphics::mono_font::{ascii::FONT_6X10, MonoTextStyle};
-    use embedded_graphics::text::Text;
+    use embedded_graphics::mono_font::ascii::FONT_6X10;
 
     let (used, free) = crate::hal::stackprobe::high_water();
     let mut t: TextBuf<16> = TextBuf::new();
-    let _ = write!(t, "U{used} F{free}");
+    let _ = t.write_str("U");
+    put_dec(&mut t, used as u32);
+    let _ = t.write_str(" F");
+    put_dec(&mut t, free as u32);
 
     let y = SCREEN_H - 10;
     clear_strip(lcd, y, 10);
-    Text::new(
-        t.as_str(),
-        Point::new(1, y + 8),
-        MonoTextStyle::new(&FONT_6X10, Rgb565::new(31, 40, 0)),
-    )
-    .draw(lcd)
-    .ok();
+    font::text(lcd, t.as_str(), 1, y + 8, &FONT_6X10, theme::BRIGHT, None);
 }
 
 #[inline(never)]

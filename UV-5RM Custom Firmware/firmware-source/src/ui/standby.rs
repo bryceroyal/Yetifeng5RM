@@ -1,39 +1,41 @@
 use super::{icons, TextBuf, SCREEN_H, SCREEN_W};
 use crate::app::{self, ChannelDisplayMode};
 use crate::device::radio::{Modulation, Power, SubAudio};
-use core::fmt::Write as _;
+use super::{put_0, put_dec, put_num, Sink};
 use embedded_graphics::mono_font::{
     ascii::{FONT_5X8, FONT_6X10, FONT_9X18},
-    MonoFont, MonoTextStyle,
+    MonoFont,
 };
 use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
-use embedded_graphics::text::Text;
 
-const BG: Rgb565 = Rgb565::BLACK;
-const FG: Rgb565 = Rgb565::new(25, 27, 0);
-const ACCENT: Rgb565 = Rgb565::new(31, 40, 0); // 0xFD00
-const STATUS_BG: Rgb565 = Rgb565::BLACK;
-const AMBER: Rgb565 = Rgb565::new(31, 40, 0);
-const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
-const GREEN: Rgb565 = Rgb565::new(31, 40, 0);
+use super::theme;
+
+const BG: Rgb565 = theme::BLACK;
+const FG: Rgb565 = theme::TEXT;
+const ACCENT: Rgb565 = theme::BRIGHT;
+const STATUS_BG: Rgb565 = theme::BLACK;
+const AMBER: Rgb565 = theme::BRIGHT;
+const ALERT: Rgb565 = theme::ALERT;
+/// The RX indicator.
+const GREEN: Rgb565 = theme::BRIGHT;
 /// Phosphor green, for the battery and the top of the signal meter.
-const PGREEN: Rgb565 = Rgb565::new(6, 63, 6);
-const GRAY: Rgb565 = Rgb565::new(14, 28, 14);
+const PGREEN: Rgb565 = theme::GREEN;
+const GRAY: Rgb565 = theme::GRAY;
 /// Signal meter: dark amber up to bright amber, then on to phosphor green.
-const METER_RAMP: [u16; 13] = [0x6180, 0x71E0, 0x8240, 0x92A0, 0xAB00, 0xBB60, 0xCBC0, 0xDC40, 0xECA0, 0xFD00, 0xBDE2, 0x76E4, 0x37E6];
-const DIM: Rgb565 = Rgb565::new(17, 18, 0);
-const HAIR: Rgb565 = Rgb565::new(7, 7, 0);
-const SLAVE: Rgb565 = Rgb565::new(21, 21, 0);
+use theme::METER_RAMP;
+const DIM: Rgb565 = theme::DIM;
+const HAIR: Rgb565 = theme::LINE;
+const SLAVE: Rgb565 = theme::SECOND;
 /// The selected side is drawn inverted: black text on bright amber.
-const INK: Rgb565 = Rgb565::BLACK;
+const INK: Rgb565 = theme::SELECT_TEXT;
 
 /// Background and text colour for side `i`.
 fn side_colors(app: &app::App, i: usize) -> (Rgb565, Option<Rgb565>) {
     if i == app.master_index() {
-        (ACCENT, Some(INK))
+        (theme::SELECT_BG, Some(INK))
     } else {
         (BG, None)
     }
@@ -218,9 +220,7 @@ fn text<D>(
 ) where
     D: DrawTarget<Color = Rgb565>,
 {
-    Text::new(s, Point::new(x, baseline), MonoTextStyle::new(font, color))
-        .draw(lcd)
-        .ok();
+    super::font::text(lcd, s, x, baseline, font, color, None);
 }
 
 fn text_right<D>(
@@ -473,7 +473,9 @@ where
 {
     let secs = app.tx_elapsed_seconds();
     let mut buf: TextBuf<8> = TextBuf::new();
-    write!(buf, "{:02}:{:02}", secs / 60, secs % 60).ok();
+    put_0(&mut buf, (secs / 60) as u32, 2);
+    buf.write_str(":").ok();
+    put_0(&mut buf, (secs % 60) as u32, 2);
     text(
         lcd,
         buf.as_str(),
@@ -526,7 +528,10 @@ fn draw_battery<D>(
     );
 
     let mut volts: TextBuf<8> = TextBuf::new();
-    write!(volts, "{}.{:02}V", cv / 100, cv % 100).ok();
+    put_dec(&mut volts, (cv / 100) as u32);
+    volts.write_str(".").ok();
+    put_0(&mut volts, (cv % 100) as u32, 2);
+    volts.write_str("V").ok();
     let volts = volts.as_str();
     text(
         lcd,
@@ -631,9 +636,10 @@ where
 
     let mut label: TextBuf<8> = TextBuf::new();
     if app.side_is_channel_mode(i) {
-        write!(label, "M{:03}", app.side_channel_num(i) + 1).ok();
+        label.write_str("M").ok();
+        put_0(&mut label, (app.side_channel_num(i) + 1) as u32, 3);
     } else {
-        write!(label, "VFO").ok();
+        label.write_str("VFO").ok();
     }
     text(
         lcd,
@@ -690,13 +696,9 @@ where
                 let shown = &name[..name.len().min(10)];
                 text(lcd, shown, &FONT_9X18, CONTENT_X + 3, baseline, fg);
                 let mut freq_line: TextBuf<12> = TextBuf::new();
-                write!(
-                    freq_line,
-                    "{}.{:04}",
-                    freq_hz / 1_000_000,
-                    freq_hz / 100 % 10_000
-                )
-                .ok();
+                put_dec(&mut freq_line, freq_hz / 1_000_000);
+                freq_line.write_str(".").ok();
+                put_0(&mut freq_line, freq_hz / 100 % 10_000, 4);
                 text_right(lcd, freq_line.as_str(), &FONT_6X10, baseline, fg);
             }
             ChannelDisplayMode::Name if has_name => {
@@ -732,9 +734,11 @@ pub(crate) fn draw_frequency<D>(
     let frac = (freq_hz % 1_000_000) / 10; // 5 fractional digits (kHz + 2 extra)
 
     let mut head: TextBuf<8> = TextBuf::new();
-    write!(head, "{:3}.{:03}", mhz, frac / 100).ok();
+    put_num(&mut head, mhz, 3, b' ', 10);
+    head.write_str(".").ok();
+    put_0(&mut head, frac / 100, 3);
     let mut tail: TextBuf<4> = TextBuf::new();
-    write!(tail, "{:02}", frac % 100).ok();
+    put_0(&mut tail, frac % 100, 2);
 
     let head_w = head.as_str().len() as i32 * BIG_W;
     let tail_w = tail.as_str().len() as i32 * SMALL_W;
@@ -760,12 +764,12 @@ where
     let mut buf: TextBuf<8> = TextBuf::new();
     for pos in 0..6usize {
         if pos == 3 {
-            write!(buf, ".").ok();
+            buf.write_str(".").ok();
         }
         if pos < len {
-            write!(buf, "{}", app.freq_input_digit(pos) as u32).ok();
+            put_dec(&mut buf, app.freq_input_digit(pos) as u32);
         } else {
-            write!(buf, "-").ok();
+            buf.write_str("-").ok();
         }
     }
     let w = buf.as_str().len() as i32 * BIG_W;
@@ -785,12 +789,12 @@ where
 {
     let len = app.channel_input_len();
     let mut buf: TextBuf<8> = TextBuf::new();
-    write!(buf, "M").ok();
+    buf.write_str("M").ok();
     for pos in 0..3usize {
         if pos + len < 3 {
-            write!(buf, "-").ok();
+            buf.write_str("-").ok();
         } else {
-            write!(buf, "{}", app.freq_input_digit(pos + len - 3) as u32).ok();
+            put_dec(&mut buf, app.freq_input_digit(pos + len - 3) as u32);
         }
     }
     text(lcd, buf.as_str(), &FONT_6X10, LABEL_X, baseline_y, color);
@@ -803,12 +807,12 @@ where
     let len = app.dtmf_dial_len();
     let cap = app.dtmf_dial_capacity();
     let mut buf: TextBuf<17> = TextBuf::new();
-    write!(buf, ">").ok();
+    buf.write_str(">").ok();
     for pos in 0..cap {
         if pos < len {
-            write!(buf, "{}", dtmf_char(app.dtmf_dial_digit(pos))).ok();
+            buf.write_str(super::ascii_str(&[dtmf_char(app.dtmf_dial_digit(pos)) as u8])).ok();
         } else {
-            write!(buf, "-").ok();
+            buf.write_str("-").ok();
         }
     }
     text(lcd, buf.as_str(), &FONT_6X10, MARGIN, baseline_y, AMBER);
@@ -1076,12 +1080,18 @@ fn draw_meter<D>(
                 line.write_str("--").ok();
             }
             Some(dbm) => {
-                write!(line, "{dbm}dBm").ok();
+                if dbm < 0 {
+                    line.write_str("-").ok();
+                }
+                put_dec(&mut line, dbm.unsigned_abs());
+                line.write_str("dBm").ok();
                 if state.live {
                     if state.over_s9 > 0 {
-                        write!(line, " +{}", state.over_s9).ok();
+                        line.write_str(" +").ok();
+                        put_dec(&mut line, state.over_s9 as u32);
                     } else {
-                        write!(line, " S{}", state.s_number).ok();
+                        line.write_str(" S").ok();
+                        put_dec(&mut line, state.s_number as u32);
                     }
                 }
             }
