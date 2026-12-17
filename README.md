@@ -101,8 +101,8 @@ its main screen, pick where to start:
 
 | Start from | Use it to |
 |---|---|
-| **Read my radio** | Change the channels and bands already on it. A radio with no bands yet starts with the Clark County ones |
-| **Clark County list** | Load the list in this repo, for Clark County, Nevada, with its 11 bands. Check it suits your area |
+| **Read my radio** | Change the channels and bands already on it, exactly as they are. A radio with no bands yet reads with none: click **Use defaults** to fill in the defaults, or make your own with **New band** |
+| **Use defaults** | 50 channels, **all receive only**, in 12 bands: NOAA weather WX1-WX7 (1-7), GMRS/FRS 1-22 (8-29), MURS 1-5 (30-34) and PMR446 1-16 (35-50). See below |
 | **Open a file** | Reopen a list you saved, or a backup made while writing |
 
 The page lists your channels under each band. A **band** is a set of channels, like Weather or Air:
@@ -129,6 +129,31 @@ but not in the list get removed, and the check before writing shows them.
 radio** shows the ones on your radio, and **Write to radio** saves your changes and checks them. Each
 is up to 50 characters, and letters become capitals. **Use built-in messages** puts back the ones the
 radio came with. Writing them doesn't touch your channels.
+
+**The defaults:** every channel is receive only, so nothing transmits by accident. To transmit on one,
+click it and change **Receive only** to **Same as receive**. **Use defaults** is also in the list view, next to **New
+band**: after **Read my radio** it replaces the list with the defaults, and **Write to radio** then puts
+them on that radio, replacing every channel on it.
+
+The 12 bands are WEATHER, POLICE FIRE EMS, FED & GOV, UTILITIES, RAILROAD, AIR TRAFFIC, REPEATERS, FRS,
+GMRS, MURS, FRS GMRS MURS and PMR446. Weather, GMRS/FRS, MURS and PMR446 channels are in their own bands;
+GMRS channels are also in FRS and FRS GMRS MURS, and MURS channels in FRS GMRS MURS. The rest start
+empty, ready for your own channels.
+
+Each channel's width and power follow its service's rules, as far as the radio allows. The radio has
+High (about 8 W), Mid (about 5 W) and Low (about 1 W). GMRS 1-7 are on Mid, for their 5 W limit, and
+GMRS 15-22 on High; GMRS 8-14, MURS and PMR446 are on Low. GMRS 8-14 and PMR446 allow only 0.5 W,
+below the radio's lowest setting. GMRS needs an FCC licence, and PMR446 is licence-free in Europe but
+not in the US. This radio isn't type-accepted for GMRS, MURS or PMR446, so check what's legal where you
+are before you transmit.
+
+**Themes:** click **Themes**, on the start screen or at the top of the page. It starts with the themes
+from `themes/`; **Read from radio** shows the ones on your radio instead. Pick a theme to change each
+colour with a colour picker, or type the radio's 4-digit code. Colours snap to the ones the radio's
+screen can show, and two mock-ups show a menu and the main screen as you go. **Copy**, **Delete** and the
+arrows add, remove and reorder themes. **Save theme to file** and **Open theme files** use the same
+`.txt` files as `themes/`. **Write to radio** replaces every theme on the radio and checks them; your
+channels and everything else stay as they are.
 
 ## Settings
 
@@ -185,7 +210,7 @@ py source-changes\install_themes.py COM3                    installs them all
 ```
 
 Installing replaces every installed theme and reads them back to check; nothing else on the radio
-changes. The boot logo and snow keep their own colours, as do SPECTRUM's waterfall and BAND SWEEP's
+changes. `UV-5RM_Channels.html` can also edit and install themes, with a colour picker and previews. The boot logo and snow keep their own colours, as do SPECTRUM's waterfall and BAND SWEEP's
 graph.
 
 ## Using TEXT
@@ -282,8 +307,11 @@ them with the programming port's satellite-table command and reads them back wit
 so they need no firmware change. To fit them in its 8 KB, `textapp` uses its own small byte-copy
 routines in place of the library's faster but much larger ones.
 
-`source-changes` holds the PC tools. `build_channels_page.py`
-rebuilds `UV-5RM_Channels.html` from `channels_template.html`, taking its tone lists from the firmware. `source-changes/simulator` runs
+`source-changes` holds the PC tools. `py source-changes\build_channels_page.py .` (from the repo root)
+rebuilds `UV-5RM_Channels.html` from `channels_template.html` and the defaults in
+`channels_builtin.csv`, taking its tone lists from the firmware and its themes and theme rules from
+`themes/` and `install_themes.py`. Adding `--test` also writes `channels_test.html`, which runs the
+page's tests against a simulated radio when opened in Chrome. `source-changes/simulator` runs
 the apps against a simulated radio, with no hardware needed:
 
 ```
