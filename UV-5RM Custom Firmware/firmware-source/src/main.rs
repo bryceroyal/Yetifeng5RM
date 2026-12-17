@@ -149,6 +149,7 @@ fn restore_logo(
 
 #[entry]
 fn main() -> ! {
+    ui::theme::reset();
     let dp = unsafe { pac::Peripherals::steal() };
     let mut cp = cortex_m::Peripherals::take().unwrap();
 
@@ -365,6 +366,7 @@ fn main() -> ! {
         &mut cp.SYST,
     );
     app.init_battery_samples();
+    app::overlay::load_theme(&mut app);
 
     // Logo boot: the logo, with snow falling over it through the hold below.
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;

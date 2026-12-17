@@ -1,0 +1,21 @@
+# Neon cyan and hot pink on deep purple.
+name        CYBERPUNK
+background  0A0014
+text        00E5FF
+bright      FF2A9D
+dim         7A4DFF
+line        2A1450
+list_text   00B8CC
+second      3AA0C0
+alert       FFE600
+red         FF2A2A
+green       39FF14
+gray        8080A0
+select_bg   FF2A9D
+select_text 0A0014
+title_bg    00E5FF
+title_text  0A0014
+backdrop    5A1A80
+meter_low   2A1450
+meter_high  00E5FF
+meter_top   FF2A9D

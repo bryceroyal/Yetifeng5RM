@@ -133,6 +133,7 @@ const TITLE_BG: u16 = theme::TITLE_BG;
 /// Titles: bright amber on black, the selected row's colours inverted.
 const TITLE_FG: u16 = theme::TITLE_TEXT;
 const SELECT_BG: u16 = theme::SELECT_BG;
+const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 const YELLOW: u16 = theme::BRIGHT;
 
 const F5: u8 = 0; // 5x8
@@ -590,11 +591,11 @@ fn draw(api: &Api) -> AppResult {
         let bg = if i == s.sel { SELECT_BG } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, ROW_H as u16, bg);
         let sel = i == s.sel;
-        text(api, 4, y, label(row), if sel { BLACK } else { WHITE }, bg, F5);
+        text(api, 4, y, label(row), if sel { SELECT_TEXT } else { WHITE }, bg, F5);
         let mut b = Buf::new();
         value(row, &s.now, &mut b);
         let fg = if sel {
-            BLACK
+            SELECT_TEXT
         } else if changed(row, &s.now, &s.found) {
             YELLOW
         } else {

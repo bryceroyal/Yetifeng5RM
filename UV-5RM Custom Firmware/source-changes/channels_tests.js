@@ -10,6 +10,8 @@ class FakeRadio {
     this.dropEvery = 0; this.corruptAddr = -1; this.dieAfterWrites = -1; this.silent = false; this.sent = 0;
     // The app data area from 0x194000: the 5120-byte satellite table the quick messages live in.
     this.data = new Uint8Array(5120).fill(0xFF); this.dataErases = 0; this.noQuick = false; this.corruptQuick = -1;
+    // The themes sector at 0x1E0000, written with 'T' in 512-byte chunks like the satellite table.
+    this.themes = new Uint8Array(4096).fill(0xFF); this.themeErases = 0; this.noThemes = false; this.corruptTheme = -1;
   }
   reset() { this.session = false; this.mask = 0; this.rx = []; }
   get writable() {
@@ -68,9 +70,15 @@ class FakeRadio {
       this.reply(this.frame(0x57, addr));
     } else if (cmd === 0x44 && !this.noQuick) {
       // Raw flash read: the address is in 64-byte units.
-      const at = addr * 64 - 0x194000, out = new Array(64).fill(0xFF);
+      const at = addr * 64 - 0x194000, th = addr * 64 - 0x1E0000, out = new Array(64).fill(0xFF);
       if (at >= 0 && at + 64 <= this.data.length) for (let i = 0; i < 64; i++) out[i] = this.data[at + i];
+      if (th >= 0 && th + 64 <= this.themes.length) for (let i = 0; i < 64; i++) out[i] = this.themes[th + i];
       this.reply(this.frame(0x44, addr, out));
+    } else if (cmd === 0x54 && !this.noThemes) {
+      if (data.length !== 512 || addr % 512 || addr + 512 > this.themes.length) { this.reply(this.frame(0xEE, addr, [2])); return; }
+      if (addr === 0) { this.themes.fill(0xFF); this.themeErases++; }
+      for (let i = 0; i < 512; i++) this.themes[addr + i] &= addr + i === this.corruptTheme ? 0 : data[i];
+      this.reply(this.frame(0x54, addr));
     } else if (cmd === 0x53 && !this.noQuick) {
       // Satellite table: 512-byte chunks; the one at 0 erases both sectors first.
       if (data.length !== 512 || addr % 512 || addr + 512 > this.data.length) { this.reply(this.frame(0xEE, addr, [2])); return; }
@@ -88,7 +96,6 @@ class FakeRadio {
 (async function () {
   const out = {};
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const dump = Uint8Array.from(atob(RADIO_DUMP_B64), c => c.charCodeAt(0));
   const downloads = [];
   const realClick = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (this.download) downloads.push(this.download); else realClick.call(this); };
@@ -98,30 +105,42 @@ class FakeRadio {
   const useRadio = r => { port = r; };
   const closeDlgs = () => { for (const d of document.querySelectorAll("dialog")) if (d.open) d.close(); };
   const visible = id => !$(id).classList.contains("hidden");
-  const builtin = () => loadCsvText(BUILTIN_CSV, "Clark County list");
+  // The tests' list (the build makes it): the defaults, then filler channels to 349. The defaults themselves are checked in 0.
+  const builtin = () => loadCsvText(TEST_CSV, "test list");
   // Same bytes apart from the band bits (17-18), which the old radio dump doesn't have.
   const sameChannel = (a, b) => { for (let i = 0; i < 32; i++) if (i !== 17 && i !== 18 && a[i] !== b[i]) return false; return true; };
   const bar = name => [...document.querySelectorAll("details.sec")].find(d => d.querySelector("summary .ttl").textContent === name);
   const barButton = (name, label) => [...bar(name).querySelectorAll("summary .acts button")].find(b => b.textContent === label);
-  // A radio already written from this page: the Clark County list with its bands.
-  const withBands = () => { const r = channelsFromCsv(BUILTIN_CSV); return buildTable(r.chans, r.bands); };
+  // A radio already written from this page: the test list with its bands.
+  const withBands = () => { const r = channelsFromCsv(TEST_CSV); return buildTable(r.chans, r.bands); };
+  // A radio from before bands: the test list with no band bits and no band records.
+  const dump = (() => { const t = withBands().slice(0, 32000); for (let n = 0; n < 1000; n++) if (t[n * 32] !== 0xFF) t[n * 32 + 17] = t[n * 32 + 18] = 0; return t; })();
 
   try {
     /* 0. Start screen. */
     out.start_visible = visible("start") && !visible("work");
     out.start_upload_disabled = $("uploadBtn").disabled && $("saveCsv").disabled;
     out.builtin_info = $("builtinInfo").textContent;
+    const starter = channelsFromCsv(BUILTIN_CSV);
+    const sc = n => starter.chans.find(c => c.num === n);
+    const inBand = (c) => starter.bands.filter((b, i) => c.bands >> i & 1).map(b => b.short).join("+");
+    out.defaults_bands = starter.bands.map(b => `${b.name}=${b.short}`).join(",") + " | channels=" + starter.chans.length;
+    out.defaults_samples = [1, 7, 8, 15, 22, 29, 30, 33, 35, 50].map(n => { const c = sc(n); return `${c.num} ${c.name} ${fmtFreq(c.freq)} ${c.duplex || "simplex"} ${c.mode} ${POWER_NAMES[c.powerRaw]} ${inBand(c)}`; });
+    out.defaults_valid = starter.chans.every(c => !validate(c));
+    out.defaults_all_banded = starter.chans.every(c => c.bands);
+    out.defaults_all_rx_only = starter.chans.every(c => c.duplex === "off" && txHz(c) === null)
+      && (() => { const t = buildTable(starter.chans, starter.bands); for (let n = 0; n < starter.chans.length; n++) if (t[n * 32 + 4] !== 0xFF || t[n * 32 + 7] !== 0xFF) return false; return true; })();
 
     /* 1. The encoder reproduces what CHIRP put on the radio, apart from the new band bits. */
-    const fresh = channelsFromCsv(BUILTIN_CSV);
+    const fresh = channelsFromCsv(TEST_CSV);
     const t0 = buildTable(fresh.chans, fresh.bands);
     let mism = [];
     for (let n = 0; n < 1000; n++) if (!sameChannel(t0.subarray(n * 32, n * 32 + 32), dump.subarray(n * 32, n * 32 + 32))) mism.push(n + 1);
-    out.encoder_matches_real_radio = mism.length === 0;
+    out.encoder_matches_dump = mism.length === 0;
     out.encoder_mismatches = mism.slice(0, 12);
-    out.clark_bands = fresh.bands.map(b => b.short).join(",");
-    out.ch306_bands = fresh.bands.filter((b, i) => fresh.chans.find(c => c.num === 306).bands >> i & 1).map(b => b.short).join(",");
-    out.ch10_bands = fresh.chans.find(c => c.num === 10).bands;
+    out.test_bands = fresh.bands.map(b => b.short).join(",");
+    out.ch8_bands = fresh.bands.filter((b, i) => fresh.chans.find(c => c.num === 8).bands >> i & 1).map(b => b.short).join(",");
+    out.ch60_bands = fresh.chans.find(c => c.num === 60).bands;
     out.band_record = [...encodeBand({ name: "WEATHER", short: "WX" })].map(x => x.toString(16).padStart(2, "0")).join("");
     out.band_records_roundtrip = JSON.stringify(decodeBands(t0)) === JSON.stringify(fresh.bands);
 
@@ -138,11 +157,12 @@ class FakeRadio {
     out.old_fw_notice = notice();
     out.old_fw_still_start = visible("start");
 
-    /* 4. New firmware, no bands on the radio yet: Clark County bands by number, ready to write. */
+    /* 4. New firmware, no bands on the radio yet: it reads with none, and writing a list adds them. */
     r = new FakeRadio(dump); useRadio(r);
     $("startRadio").click(); await settle();
     out.read_nobands_notice = notice().slice(0, 90);
     out.read_nobands_count = chans.length + "/" + bands.length + " dirty=" + dirty;
+    builtin();
     $("uploadBtn").click(); await settle();
     out.first_write_confirm = $("confirmText").textContent;
     out.first_write_list_top = $("diffList").firstChild?.textContent.slice(0, 40);
@@ -158,7 +178,15 @@ class FakeRadio {
     $("startRadio").click(); await settle();
     out.read_bands_notice = notice();
     out.read_identical = sameBytes(buildTable(chans, bands), withBands());
-    out.read_csv_has_notes = chans.find(c => c.num === 1).note.length > 0;
+    // Only what's on the radio: no notes or anything else from the defaults.
+    out.read_exact_no_defaults = chans.every(c => !c.note) && csvBase === null;
+    // Use defaults then fills them in, still aimed at this radio.
+    $("useDefaults").click();
+    out.use_defaults = chans.length + "/" + bands.length + " radio=" + !!radioTable + " dirty=" + dirty + " | " + notice().slice(0, 40);
+    $("uploadBtn").click(); await settle();
+    out.use_defaults_confirm = $("confirmText").textContent;
+    $("confirmNo").click();
+    $("startRadio").click(); await settle();
     $("uploadBtn").click(); await settle();
     out.same_notice = notice(); out.same_writes = r.writes;
 
@@ -205,7 +233,7 @@ class FakeRadio {
     /* 8. Delete a band: keep or delete its channels; later bands' bits shift down; undo. */
     builtin();
     const n0 = chans.length, gmrsBit = bands.findIndex(b => b.short === "GMRS");
-    const murs = chans.find(c => c.num === 345);
+    const murs = chans.find(c => c.num === 30);
     out.murs_before = murs.bands;
     barButton("GMRS", "Delete").click();
     out.del_dialog = $("bandDelDlg").open + " | " + $("bandDelText").textContent.slice(0, 22);
@@ -213,12 +241,12 @@ class FakeRadio {
     out.del_keep = (chans.length === n0) + " bands=" + bands.map(b => b.short).join(",") + " murs=" + murs.bands;
     out.del_keep_murs_still_murs = bands.filter((b, i) => murs.bands >> i & 1).map(b => b.short).join(",");
     $("undoBtn").click();
-    out.del_undo = bands.length === 11 && murs.bands === out.murs_before && bands[gmrsBit].short === "GMRS";
+    out.del_undo = bands.length === 12 && murs.bands === out.murs_before && bands[gmrsBit].short === "GMRS";
     barButton("MURS", "Delete").click();
     $("bandDelAll").click();
     out.del_all = (n0 - chans.length) + " removed, bands=" + bands.length;
     $("undoBtn").click();
-    out.del_all_undo = chans.length === n0 && bands.length === 11;
+    out.del_all_undo = chans.length === n0 && bands.length === 12;
     const emptyBandMade = (() => { $("newBand").click(); $("bName").value = "EMPTY"; $("bandOk").click(); barButton("EMPTY", "Delete").click(); return !$("bandDelDlg").open && !bands.some(b => b.name === "EMPTY"); })();
     out.del_empty_band_no_dialog = emptyBandMade;
 
@@ -232,7 +260,7 @@ class FakeRadio {
     bar("WEATHER").querySelector("summary input").click();
     out.band_untick = chans.filter(c => c.bands & 1).every(c => c.skip === "S");
 
-    /* 10. Saved files keep bands; files without bands get the Clark County ones. */
+    /* 10. Saved files keep bands; files without bands have none. */
     builtin();
     $("newBand").click(); $("bName").value = "HIKE"; $("bShort").value = "HIKE"; $("bandOk").click();
     openEditor(chans.find(c => c.num === 2));
@@ -244,9 +272,11 @@ class FakeRadio {
     const back = channelsFromCsv(csv);
     out.csv_roundtrip = sameBytes(buildTable(back.chans, back.bands), buildTable(chans, bands));
     out.csv_bands = back.bands.map(b => b.short).join(",");
-    out.plain_csv_gets_clark = channelsFromCsv(BUILTIN_CSV).bands.length === 11;
+    const plain = TEST_CSV.split("\r\n").map(l => l.replace(/,[^,]*,[^,]*$/, "")).join("\r\n");
+    const pc = channelsFromCsv(plain);
+    out.plain_csv_no_bands = pc.bands.length + " bands, " + pc.chans.length + " channels, banded=" + pc.chans.filter(c => c.bands).length;
 
-    /* 11. Backups: new .bin keeps bands; an old 32000-byte one gets the Clark County bands. */
+    /* 11. Backups: new .bin keeps bands; an old 32000-byte one has none. */
     closeDlgs(); showStart();
     const dt = new DataTransfer();
     dt.items.add(new File([withBands()], "radio-backup-new.bin"));
@@ -350,8 +380,53 @@ class FakeRadio {
     $("qClose").click();
     out.quick_header_button = (() => { builtin(); $("quickBtn").click(); const o = $("quickDlg").open; $("qClose").click(); return o && visible("work"); })();
 
-    const bgRule = getComputedStyle(document.body, "::before").backgroundImage;
-    out.skull_background = bgRule.startsWith('url("data:image/png');
+
+    /* Themes. */
+    closeDlgs(); showStart();
+    const packedPy = Uint8Array.from(atob(THEMES_PACKED_B64), c => c.charCodeAt(0));
+    out.themes_pack_matches_installer = sameBytes(packThemes(builtinThemes()), packedPy);
+    out.themes_text_round_trip = builtinThemes().every(t => { const u = parseTheme(themeText(t), "x"); return u.name === t.name && TH.roles.every(k => u.c[k] === t.c[k]) && u.meter.join() === t.meter.join(); });
+    out.themes_colour_snaps = hex4(parseColour("#FF9966")) + "/" + hex6(parseColour("FD00"));
+    themes = []; $("startThemes").click();
+    out.themes_open = $("themesDlg").open + " | " + themes.map(t => t.name).join(",");
+    out.themes_rows = $("thRoles").querySelectorAll(".role").length;
+    // Write to a radio with none, then read back.
+    let tr = new FakeRadio(withBands()); useRadio(tr);
+    const rNone = new FakeRadio(withBands()); useRadio(rNone);
+    $("thRead").click(); await settle();
+    out.themes_none_installed = $("themesInfo").textContent.slice(0, 40);
+    useRadio(tr);
+    $("thWrite").click(); await settle();
+    out.themes_written = sameBytes(tr.themes, packedPy) + " | erases=" + tr.themeErases + " | ends=" + tr.ends + " | open=" + $("themesDlg").open;
+    out.themes_write_notice = notice().slice(0, 30);
+    $("themesBtn").click();
+    themes = []; $("thRead").click(); await settle();
+    out.themes_read_back = themes.map(t => t.name).join(",") === builtinThemes().map(t => t.name).join(",") && sameBytes(packThemes(themes), packedPy);
+    // Edit: a colour by its code, then a copy, a rename and a move.
+    thSel = 0; fillThemeList();
+    const code = $("thRoles").querySelector("input.code");
+    code.value = "#123456"; code.dispatchEvent(new Event("change"));
+    out.themes_edit = hex4(themes[0].c.background) + " | picker=" + $("thRoles").querySelector("input[type=color]").value;
+    $("thAdd").click();
+    out.themes_copy = themes.length + " " + themes[1].name;
+    $("thName").value = "my theme"; $("thName").dispatchEvent(new Event("input"));
+    $("thDown").click();
+    out.themes_rename_move = themes[2].name + " sel=" + thSel;
+    $("thSave").click();
+    out.themes_saved = downloads[downloads.length - 1];
+    // Two with one name: refused, nothing sent.
+    themes[1].name = themes[2].name; const before = tr.themeErases;
+    $("thWrite").click(); await settle();
+    out.themes_duplicate_refused = $("themesErr").textContent.slice(0, 20) + " | erases=" + (tr.themeErases - before);
+    // A bad read-back, and firmware without themes.
+    themes = builtinThemes();
+    const rBad = new FakeRadio(withBands()); rBad.corruptTheme = 20; useRadio(rBad);
+    $("thWrite").click(); await settle();
+    out.themes_verify_fail = $("themesErr").textContent.slice(0, 30) + " | open=" + $("themesDlg").open;
+    const rOld = new FakeRadio(withBands()); rOld.noThemes = true; useRadio(rOld);
+    $("thWrite").click(); await settle();
+    out.themes_old_fw = $("themesErr").textContent.slice(0, 40);
+    $("thClose").click();
     out.done = true;
   } catch (e) { out.ERROR = e.stack || String(e); }
   $("testout").textContent = "RESULT" + JSON.stringify(out) + "ENDRESULT";

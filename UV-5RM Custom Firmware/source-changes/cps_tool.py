@@ -120,4 +120,5 @@ def main():
     print("done; radio restarting")
 
 
-main()
+if __name__ == "__main__":
+    main()

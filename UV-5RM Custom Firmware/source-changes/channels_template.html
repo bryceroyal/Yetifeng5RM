@@ -7,34 +7,28 @@
 <style>
 :root {
   color-scheme: dark;
-  --bg: #000; --panel: rgba(14, 3, 3, .62); --panel-solid: #120404; --ink: #f5ecec; --muted: #b39a9a;
-  --line: #4a1616; --red: #8b0000; --red-hi: #b01212; --red-ink: #ff6b5e; --select: #520707; --warn: #ffb347; --ok: #6fd09c;
+  --bg: #0f1216; --panel: #161a20; --panel-solid: #181d24; --ink: #e8ecf1; --muted: #98a2ae;
+  --line: #2c343e; --accent: #2b6cb0; --accent-hi: #3b82c4; --accent-ink: #8cc4ff; --select: #1f3550; --warn: #ffb347; --ok: #6fd09c;
+  --field: #0f1318; --head: #121821; --rowline: rgba(60, 72, 86, .55);
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }
-/* No background on body: it would paint over the logo, which sits behind the page. html is black. */
 body { margin: 0; color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
-/* Fitted between the header (or, on the start screen, the panels) and the bottom bar, so the whole
-   logo shows at any window size. */
-body::before {
-  content: ""; position: fixed; inset: var(--logo-top, 72px) 16px 72px; z-index: -1; opacity: .8;
-  background: url("__SKULL__") center center / contain no-repeat;
-}
-header { background: rgba(50, 0, 0, .92); border-bottom: 2px solid var(--red-hi); padding: 12px 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 4; }
+header { background: var(--head); border-bottom: 2px solid var(--accent-hi); padding: 12px 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 4; }
 h1 { font-size: 20px; margin: 0; letter-spacing: .03em; }
 .spacer { flex: 1; }
 main { max-width: 1320px; margin: 0 auto; padding: 14px 16px 110px; }
-button, .filebtn { font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: rgba(30, 6, 6, .95); color: var(--ink); cursor: pointer; display: inline-block; }
-button:hover:not(:disabled), .filebtn:hover { border-color: var(--red-hi); background: var(--select); }
+button, .filebtn { font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #1d232b; color: var(--ink); cursor: pointer; display: inline-block; }
+button:hover:not(:disabled), .filebtn:hover { border-color: var(--accent-hi); background: var(--select); }
 button:disabled { opacity: .45; cursor: not-allowed; }
-button.primary { background: var(--red); border-color: var(--red-hi); font-weight: 600; }
-button.primary:hover:not(:disabled) { background: var(--red-hi); }
+button.primary { background: var(--accent); border-color: var(--accent-hi); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-hi); }
 button.mini { font-size: 12px; padding: 3px 9px; font-weight: 400; }
 button.x { font-size: 12px; padding: 2px 8px; color: var(--muted); }
 button.x:hover { color: var(--ink); }
-:focus-visible { outline: 2px solid var(--red-ink); outline-offset: 1px; }
-input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #0c0202; color: var(--ink); min-width: 0; }
-input[type=checkbox] { accent-color: var(--red-hi); width: 16px; height: 16px; padding: 0; flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); min-width: 0; }
+input[type=checkbox] { accent-color: var(--accent-hi); width: 16px; height: 16px; padding: 0; flex-shrink: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #search { flex: 1 1 240px; }
@@ -51,21 +45,21 @@ input[type=checkbox] { accent-color: var(--red-hi); width: 16px; height: 16px; p
 .choice { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px 16px; border-radius: 8px; }
 .choice b { font-size: 16px; }
 .choice span { color: var(--muted); font-size: 13px; font-weight: 400; }
-.choice.primary span { color: #f1d6d6; }
+.choice.primary span { color: #dbe8f6; }
 
 /* bands */
 details.sec { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
-details.sec > summary { background: rgba(70, 0, 0, .5); padding: 8px 10px; cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 600; }
+details.sec > summary { background: #1b2530; padding: 8px 10px; cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 600; }
 summary .short { font-size: 11px; font-weight: 400; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 summary .count { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; white-space: nowrap; }
 summary .acts { display: flex; gap: 6px; }
 @media (max-width: 600px) { summary .ttl { flex: 1 1 0; min-width: 0; } }
-details.nob > summary { background: rgba(40, 20, 20, .5); }
+details.nob > summary { background: #1a1e24; }
 .emptygrp { padding: 10px; color: var(--muted); font-size: 13px; }
 .tablewrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-td { padding: 4px 8px; border-bottom: 1px solid rgba(74, 22, 22, .55); }
+td { padding: 4px 8px; border-bottom: 1px solid var(--rowline); }
 tr:last-child td { border-bottom: 0; }
 tbody tr { cursor: pointer; }
 tbody tr:hover td { background: var(--select); }
@@ -73,17 +67,17 @@ td.nm { font-weight: 600; white-space: nowrap; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.tags { white-space: nowrap; }
 td.del { width: 1%; }
-.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--red-hi); color: var(--red-ink); white-space: nowrap; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--accent-hi); color: var(--accent-ink); white-space: nowrap; }
 .tag.warn { border-color: var(--warn); color: var(--warn); }
 details.help > summary { cursor: pointer; font-weight: 600; }
 details.help ul { margin: 8px 0 0; padding-left: 20px; }
 details.help li { margin-bottom: 4px; }
 
-.bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(32, 0, 0, .96); border-top: 2px solid var(--red-hi); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; z-index: 4; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--head); border-top: 2px solid var(--accent-hi); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; z-index: 4; }
 #tally { font-weight: 600; }
-progress { flex: 1 1 200px; height: 12px; accent-color: var(--red-hi); }
+progress { flex: 1 1 200px; height: 12px; accent-color: var(--accent-hi); }
 
-dialog { background: var(--panel-solid); color: var(--ink); border: 2px solid var(--red-hi); border-radius: 10px; max-width: min(620px, 94vw); padding: 16px; }
+dialog { background: var(--panel-solid); color: var(--ink); border: 2px solid var(--accent-hi); border-radius: 10px; max-width: min(620px, 94vw); padding: 16px; }
 dialog::backdrop { background: rgba(0, 0, 0, .75); }
 dialog h2 { margin: 0 0 10px; font-size: 17px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
@@ -98,13 +92,28 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .actions .danger { margin-right: auto; }
 .formErr { color: var(--warn); font-weight: 600; margin: 8px 0 0; min-height: 1.2em; }
 #diffList { max-height: 240px; overflow: auto; margin: 8px 0; padding: 0; list-style: none; font-size: 13px; }
-#diffList li { padding: 2px 0; border-bottom: 1px solid rgba(74, 22, 22, .55); }
+#diffList li { padding: 2px 0; border-bottom: 1px solid var(--rowline); }
 #qList { margin: 0; padding-left: 26px; display: grid; gap: 6px; }
 #qList li::marker { color: var(--muted); }
 #qList .qrow { display: flex; gap: 8px; align-items: center; }
 #qList input { flex: 1; font-family: Consolas, "Courier New", monospace; text-transform: uppercase; }
 #qList .qcount { font-size: 11px; color: var(--muted); width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-#qList li.changed input { border-color: var(--red-hi); }
+#qList li.changed input { border-color: var(--accent-hi); }
+
+/* themes */
+#themesDlg { width: 1000px; max-width: 96vw; }
+.thLayout { display: grid; grid-template-columns: 215px minmax(260px, 1fr) 330px; gap: 14px; align-items: start; }
+@media (max-width: 900px) { .thLayout { grid-template-columns: 1fr; } }
+#thList { width: 100%; font-family: Consolas, "Courier New", monospace; }
+#thName { font-family: Consolas, "Courier New", monospace; text-transform: uppercase; }
+.roles { display: grid; gap: 4px; max-height: 470px; overflow: auto; padding-right: 4px; }
+.roles h3 { font-size: 12px; color: var(--muted); margin: 8px 0 2px; font-weight: 600; }
+.role { display: grid; grid-template-columns: 1fr 42px 62px; gap: 8px; align-items: center; font-size: 13px; }
+.role small { display: block; color: var(--muted); font-size: 11px; }
+.role input[type=color] { width: 42px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); cursor: pointer; }
+.role input.code { font-family: Consolas, "Courier New", monospace; font-size: 12px; padding: 3px 5px; text-transform: uppercase; width: 62px; }
+.previews canvas { width: 320px; height: 256px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; display: block; margin-bottom: 6px; }
+.previews p { margin: 0 0 8px; }
 </style>
 </head>
 <body>
@@ -112,6 +121,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
   <h1>UV-5RM Channels</h1>
   <span id="source" class="muted"></span>
   <span class="spacer"></span>
+  <button id="themesBtn">Themes</button>
   <button id="quickBtn">Quick messages</button>
   <button id="changeList" class="hidden">Load a different list</button>
 </header>
@@ -124,9 +134,10 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
     <h2>Where do you want to start?</h2>
     <div class="choices">
       <button id="startRadio" class="choice primary"><b>Read my radio</b><span>Edit the channels and bands already on it.</span></button>
-      <button id="startBuiltin" class="choice"><b>Clark County list</b><span id="builtinInfo">The channel list that comes with this repo.</span></button>
+      <button id="startBuiltin" class="choice"><b>Use defaults</b><span id="builtinInfo">NOAA weather, GMRS/FRS, MURS and PMR446, all receive only.</span></button>
       <label class="choice filebtn" tabindex="0"><b>Open a file</b><span>A list you saved from this page (.csv), or a radio backup (.bin).</span><input type="file" id="fileIn" accept=".csv,.bin,text/csv" class="hidden"></label>
       <button id="startQuick" class="choice"><b>Quick messages</b><span>The 10 ready-made messages TEXT sends with VFO/MR. Change them here.</span></button>
+      <button id="startThemes" class="choice"><b>Colour themes</b><span>Make or change the radio's colour themes, with a preview of each.</span></button>
     </div>
   </section>
 
@@ -135,6 +146,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
       <input type="search" id="search" placeholder="Search name, frequency or notes" aria-label="Search channels">
       <button id="addCh" class="primary">Add channel</button>
       <button id="newBand">New band</button>
+      <button id="useDefaults" title="Replace this list with the default channels and bands">Use defaults</button>
     </div>
     <details class="panel help">
       <summary>How bands work</summary>
@@ -227,6 +239,39 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
   </div>
 </dialog>
 
+<dialog id="themesDlg" aria-labelledby="themesTitle">
+  <h2 id="themesTitle">Colour themes</h2>
+  <p class="muted" style="margin:0 0 10px">The radio keeps up to 50 themes. Pick one on the radio in <b>SETTINGS</b> → <b>DISP</b> → <b>THEME</b>. The radio's screen has fewer shades than yours, so every colour here is shown as the radio will draw it: a picked colour snaps to the nearest one the radio has. The previews are rough mock-ups.</p>
+  <div class="thLayout">
+    <div>
+      <select id="thList" size="12" aria-label="Themes"></select>
+      <div class="toolbar" style="margin-top:6px">
+        <button id="thAdd" class="mini" title="Add a copy of the selected theme">Copy</button>
+        <button id="thDel" class="mini">Delete</button>
+        <button id="thUp" class="mini" aria-label="Move up" title="Move up">▲</button>
+        <button id="thDown" class="mini" aria-label="Move down" title="Move down">▼</button>
+      </div>
+      <label class="muted" style="display:flex;flex-direction:column;gap:3px;margin-top:10px">Name (up to 16 characters)<input id="thName" maxlength="16" spellcheck="false"></label>
+      <p class="muted" style="margin:8px 0 0">The radio lists them in this order.</p>
+    </div>
+    <div class="roles" id="thRoles"></div>
+    <div class="previews">
+      <canvas id="thMenu" width="160" height="128" aria-label="Menu preview"></canvas>
+      <canvas id="thMain" width="160" height="128" aria-label="Main screen preview"></canvas>
+    </div>
+  </div>
+  <p id="themesInfo" class="muted" style="margin:6px 0 0"></p>
+  <p id="themesErr" class="formErr" role="alert"></p>
+  <div class="actions">
+    <button id="thBuiltin" class="danger">Use built-in themes</button>
+    <label class="filebtn" tabindex="0" id="thOpen">Open theme files<input type="file" id="thFiles" accept=".txt,text/plain" multiple class="hidden"></label>
+    <button id="thSave">Save theme to file</button>
+    <button id="thClose">Close</button>
+    <button id="thRead">Read from radio</button>
+    <button id="thWrite" class="primary">Write to radio</button>
+  </div>
+</dialog>
+
 <dialog id="confirmDlg" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle">Write to radio?</h2>
   <p id="confirmText" style="margin:0"></p>
@@ -250,23 +295,6 @@ const REQUIRED = ["Location", "Name", "Frequency", "Duplex", "Offset", "Tone", "
 const CSV_HEADER = ["Location", "Name", "Frequency", "Duplex", "Offset", "Tone", "rToneFreq", "cToneFreq", "DtcsCode", "DtcsPolarity", "RxDtcsCode", "CrossMode", "Mode", "TStep", "Skip", "Power", "Comment", "URCALL", "RPT1CALL", "RPT2CALL", "DVCODE"];
 // Transmit plan built into the firmware. Outside it the radio shows TX PROHIBITED.
 const TX_PLAN = [[144e6, 148e6], [222e6, 225e6], [420e6, 450e6], [462.55e6, 462.725e6], [467.55e6, 467.725e6], [151.82e6, 151.94e6], [154.57e6, 154.6e6]];
-// The bands the radio used to have built in, by channel number. Used for lists that don't carry
-// bands yet: the Clark County list, and radios that haven't been written from this page.
-const CLARK_BANDS = [
-  { name: "WEATHER", short: "WX", ranges: [[1, 7]] },
-  { name: "POLICE FIRE EMS", short: "PD/FD", ranges: [[14, 105]] },
-  { name: "FED & GOV", short: "FED", ranges: [[106, 146]] },
-  { name: "UTILITIES", short: "UTIL", ranges: [[147, 157]] },
-  { name: "RAILROAD", short: "RAIL", ranges: [[158, 167]] },
-  { name: "AIR TRAFFIC", short: "AIR", ranges: [[168, 233]] },
-  { name: "REPEATERS", short: "RPT", ranges: [[234, 304], [327, 344]] },
-  { name: "FRS", short: "FRS", ranges: [[305, 326]] },
-  { name: "GMRS", short: "GMRS", ranges: [[305, 344]] },
-  { name: "MURS", short: "MURS", ranges: [[345, 349]] },
-  { name: "FRS GMRS MURS", short: "F/G/M", ranges: [[305, 349]] },
-];
-const clarkBands = () => CLARK_BANDS.map(b => ({ name: b.name, short: b.short }));
-const clarkMask = num => CLARK_BANDS.reduce((m, b, i) => b.ranges.some(([a, z]) => num >= a && num <= z) ? m | 1 << i : m, 0);
 
 /* ---------- tones: the radio stores one code for RX and one for TX ----------
    0 = off, 1-105 = DCS normal, 106-210 = DCS inverted, above 250 = CTCSS in tenths of a Hz. */
@@ -353,8 +381,7 @@ const unquote = raw => raw.length > 1 && raw[0] === '"' && raw[raw.length - 1] =
 const quote = v => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 
 /* A saved file carries bands in two extra columns: Bands lists each channel's band names, and the
-   first row's BandList holds every band as NAME=SHORT, in order. Files without them get the
-   Clark County bands by channel number. */
+   first row's BandList holds every band as NAME=SHORT, in order. Files without them have no bands. */
 function channelsFromCsv(text) {
   const parsed = parseCsv(text);
   if (!parsed.rows.length) throw new Error("That file is empty.");
@@ -391,8 +418,8 @@ function channelsFromCsv(text) {
     if (bands.length > MAX_BANDS) throw new Error(`That file has ${bands.length} bands, but the radio holds ${MAX_BANDS}.`);
     for (const c of chans) c.bands = c.bandNames.reduce((m, n) => m | 1 << bands.findIndex(b => b.name === n), 0);
   } else {
-    bands = clarkBands();
-    for (const c of chans) c.bands = clarkMask(c.num);
+    bands = [];
+    for (const c of chans) c.bands = 0;
   }
   for (const c of chans) { c.fileBands = c.bands; delete c.bandNames; }
   return { parsed, col, chans, bands, fromFile };
@@ -490,18 +517,16 @@ function buildTable(list, bandList) {
 
 /* Turns a radio table into a list. A channel that matches the reference list exactly keeps that
    entry (with its notes and saved-file text); otherwise notes carry over when name and frequency
-   match. A radio with no bands on it yet gets the Clark County bands by channel number. */
+   match. A radio with no bands on it yet reads with none. */
 function channelsFromTable(t, ref) {
-  let bandList = decodeBands(t);
+  const bandList = decodeBands(t);
   const defaulted = !bandList.length;
-  if (defaulted) bandList = clarkBands();
   const refByNum = new Map(ref.map(c => [c.num, c]));
   const out = [];
   for (let n = 0; n < MAX_CHANNELS; n++) {
     if (isBlank(t, n)) continue;
     const old = refByNum.get(n + 1);
     const c = decode(t, n);
-    if (defaulted) c.bands = clarkMask(n + 1);
     if (old) {
       let same = false;
       try { same = sameBytes(encode({ ...old, bands: c.bands }), t.subarray(n * REC, (n + 1) * REC)) && (defaulted || old.bands === c.bands); } catch (e) {}
@@ -720,13 +745,13 @@ const serialOk = "serial" in navigator;
 function setNotice(msg, kind, undo) {
   const n = $("notice"); n.textContent = msg; n.className = kind || "";
   if (undo) { const b = document.createElement("button"); b.id = "undoBtn"; b.textContent = "Undo"; b.addEventListener("click", undo); n.append(b); }
-  placeLogo();
 }
 function setDirty(v) { dirty = v; $("source").textContent = sourceName ? "Editing: " + sourceName + (dirty ? " (not saved or written yet)" : "") : ""; }
 function setBusy(v) {
   busy = v;
-  for (const id of ["uploadBtn", "saveCsv", "addCh", "newBand", "changeList", "startRadio", "startBuiltin", "quickBtn", "startQuick", "qRead", "qWrite", "qDefaults", "qClose"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
-  if (!serialOk) $("uploadBtn").disabled = $("startRadio").disabled = $("qRead").disabled = $("qWrite").disabled = true;
+  for (const id of ["uploadBtn", "saveCsv", "addCh", "newBand", "useDefaults", "changeList", "startRadio", "startBuiltin", "quickBtn", "startQuick", "qRead", "qWrite", "qDefaults", "qClose",
+    "themesBtn", "startThemes", "thRead", "thWrite", "thBuiltin", "thClose", "thAdd", "thDel", "thUp", "thDown", "thSave"]) $(id).disabled = v || (!loaded && (id === "uploadBtn" || id === "saveCsv"));
+  if (!serialOk) $("uploadBtn").disabled = $("startRadio").disabled = $("qRead").disabled = $("qWrite").disabled = $("thRead").disabled = $("thWrite").disabled = true;
   $("prog").classList.toggle("hidden", !v); if (!v) $("prog").value = 0;
 }
 const progress = f => { $("prog").value = Math.round(f * 100); };
@@ -738,7 +763,6 @@ function showList(list, bandList, base, label, opts = {}) {
   setDirty(!!opts.dirty);
   setBusy(busy);
   render();
-  placeLogo();
 }
 
 function showStart() {
@@ -746,12 +770,6 @@ function showStart() {
   $("start").classList.remove("hidden"); $("work").classList.add("hidden"); $("changeList").classList.add("hidden");
   $("tally").textContent = "";
   setDirty(false); setBusy(busy);
-  placeLogo();
-}
-
-function placeLogo() {
-  const top = loaded ? 72 : Math.round($("start").getBoundingClientRect().bottom + 16);
-  document.body.style.setProperty("--logo-top", top + "px");
 }
 
 function channelDiff(c) {
@@ -1140,11 +1158,11 @@ async function readFromRadio() {
   setNotice("Reading the radio. This takes about 20 seconds...");
   try {
     const table = await readRadioTable();
-    const base = channelsFromCsv(BUILTIN_CSV);
-    const r = channelsFromTable(table, base.chans);
-    showList(r.list, r.bands, base, "your radio", { radio: table, dirty: r.defaulted });
+    // Exactly what's on the radio: nothing from the defaults. Use defaults fills them in.
+    const r = channelsFromTable(table, []);
+    showList(r.list, r.bands, null, "your radio", { radio: table });
     setNotice(r.defaulted
-      ? `Read ${r.list.length} channels. The radio has no bands yet, so these are the Clark County bands by channel number. Change them as you like, then click Write to radio.`
+      ? `Read ${r.list.length} channels. The radio has no bands yet. Click Use defaults to fill in the default channels and bands, or make your own with New band.`
       : `Read ${r.list.length} channels and ${r.bands.length} bands. Edit them below, then click Write to radio.`, "ok");
     return table;
   } catch (e) {
@@ -1376,12 +1394,285 @@ async function writeQuick() {
   } finally { setBusy(false); }
 }
 
+
+/* ---------- colour themes ----------
+   The same text format as themes/*.txt and install_themes.py, which this page's build reads its
+   rules from, so the two always agree. */
+const THEME_FILES = __THEME_FILES__;      // [[file name, text], ...] from themes/, in install order
+const TH = __THEME_FORMAT__;              // roles, defaults and the flash layout, from install_themes.py
+const CMD_THEME_WRITE = 0x54;
+const ROLE_INFO = {
+  background: ["Background", "The whole screen"], text: ["Text", "Normal text"], bright: ["Highlight", "Highlights, the RX indicator"],
+  dim: ["Dim text", "Hints and secondary text"], line: ["Lines", "Rules, grids, unlit segments"], list_text: ["Menu rows", "Unselected menu rows"],
+  second: ["Other side", "The other side's frequency"], alert: ["Warnings", "Transmit and warnings"], red: ["App transmit", "Apps' TX indicators"],
+  green: ["Battery", "Battery bars"], gray: ["Voltage", "Battery voltage"], select_bg: ["Selected", "Selected row and A/B side"],
+  select_text: ["Selected text", "Text on the selected row"], title_bg: ["Title bar", "Title bars"], title_text: ["Title text", "Text on title bars"],
+  backdrop: ["Logo tint", "The logo behind menus, at its brightest"],
+  meter_low: ["Meter low", "Weakest signal segment"], meter_high: ["Meter high", "10th segment"], meter_top: ["Meter top", "Strongest segment"],
+};
+let themes = [], thSel = 0;
+
+const pyRound = v => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 ? f + 1 : f); };
+const to565 = (r, g, b) => pyRound(r * 31 / 255) << 11 | pyRound(g * 63 / 255) << 5 | pyRound(b * 31 / 255);
+const rgbOf = c => { const r = c >> 11, g = c >> 5 & 63, b = c & 31; return [r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2]; };
+const hex6 = c => "#" + rgbOf(c).map(v => v.toString(16).padStart(2, "0")).join("");
+const hex4 = c => c.toString(16).toUpperCase().padStart(4, "0");
+function parseColour(text) {
+  const h = text.trim().replace(/^#/, "");
+  if (/^[0-9a-f]{6}$/i.test(h)) return to565(parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16));
+  if (/^[0-9a-f]{4}$/i.test(h)) return parseInt(h, 16);
+  return null;
+}
+function blend565(a, b, t) {
+  const pa = rgbOf(a), pb = rgbOf(b);
+  const [r, g, bl] = pa.map((x, i) => pyRound(x + (pb[i] - x) * t));
+  return to565(r, g, bl);
+}
+const meterFrom = (lo, hi, top) => [...Array(10)].map((_, i) => blend565(lo, hi, i / 9)).concat([1, 2, 3].map(i => blend565(hi, top, i / 3)));
+
+function parseTheme(text, file) {
+  const vals = {}; let name = null;
+  text.split(/\r?\n/).forEach((raw, n) => {
+    const t = raw.trim();
+    if (!t || t.startsWith("#")) return;
+    const line = t.split(/\s#/)[0].trim();
+    const sp = line.search(/\s/);
+    const key = (sp < 0 ? line : line.slice(0, sp)).toLowerCase(), rest = sp < 0 ? "" : line.slice(sp).trim();
+    const where = `${file} line ${n + 1}`;
+    if (key === "name") {
+      name = rest.toUpperCase();
+      if (!name || name.length > TH.name_bytes || /[^\x20-\x7E]/.test(name)) throw new Error(`${where}: the name must be 1 to ${TH.name_bytes} plain characters.`);
+    } else if (key === "meter") {
+      const parts = rest.split(/\s+/).map(parseColour);
+      if (parts.length !== TH.meter_segments || parts.includes(null)) throw new Error(`${where}: meter needs ${TH.meter_segments} colours, weakest first.`);
+      vals.meter = parts;
+    } else if (TH.roles.includes(key) || ["meter_low", "meter_high", "meter_top"].includes(key)) {
+      const c = parseColour(rest);
+      if (c === null) throw new Error(`${where}: "${rest}" isn't a colour. Use RRGGBB, or the radio's 4-digit code.`);
+      vals[key] = c;
+    } else throw new Error(`${where}: unknown setting "${key}".`);
+  });
+  if (!name) throw new Error(`${file}: it has no name line.`);
+  for (const k of ["background", "text", "bright", "dim", "line", "alert", "green"]) if (!(k in vals)) throw new Error(`${file}: "${k}" is required.`);
+  for (const [k, src] of Object.entries(TH.defaults)) if (!(k in vals)) vals[k] = vals[src];
+  const meter = vals.meter || meterFrom(vals.meter_low, vals.meter_high, vals.meter_top);
+  // The three meter pickers: from the file, or read off an explicit 13-segment meter.
+  return { name, c: Object.fromEntries(TH.roles.map(k => [k, vals[k]])), meter,
+           low: vals.meter ? meter[0] : vals.meter_low, high: vals.meter ? meter[9] : vals.meter_high, top: vals.meter ? meter[12] : vals.meter_top };
+}
+
+function themeText(t) {
+  const lines = ["# Saved from UV-5RM_Channels.html. Colours are the radio's own 4-digit codes.", `name        ${t.name}`];
+  for (const k of TH.roles) lines.push(`${k.padEnd(11)} ${hex4(t.c[k])}`);
+  lines.push(`meter       ${t.meter.map(hex4).join(" ")}`);
+  return lines.join("\n") + "\n";
+}
+
+function packThemes(list) {
+  const b = new Uint8Array(TH.sector).fill(0xFF);
+  b.set(TH.magic, 0); b[4] = list.length;
+  list.forEach((t, i) => {
+    const at = TH.header_bytes + i * TH.entry_bytes;
+    const name = t.name.padEnd(TH.name_bytes);
+    for (let j = 0; j < TH.name_bytes; j++) b[at + j] = name.charCodeAt(j);
+    TH.roles.map(k => t.c[k]).concat(t.meter).forEach((v, j) => { b[at + TH.name_bytes + 2 * j] = v & 255; b[at + TH.name_bytes + 2 * j + 1] = v >> 8; });
+  });
+  return b;
+}
+
+function unpackThemes(b) {
+  if (!TH.magic.every((m, i) => b[i] === m) || b[4] < 1 || b[4] > TH.max_themes) return null;
+  const list = [];
+  for (let i = 0; i < b[4]; i++) {
+    const at = TH.header_bytes + i * TH.entry_bytes;
+    const name = String.fromCharCode(...b.subarray(at, at + TH.name_bytes)).trimEnd();
+    const col = j => b[at + TH.name_bytes + 2 * j] | b[at + TH.name_bytes + 2 * j + 1] << 8;
+    const c = Object.fromEntries(TH.roles.map((k, j) => [k, col(j)]));
+    const meter = [...Array(TH.meter_segments)].map((_, j) => col(TH.roles.length + j));
+    list.push({ name, c, meter, low: meter[0], high: meter[9], top: meter[12] });
+  }
+  return list;
+}
+
+const builtinThemes = () => THEME_FILES.map(([f, text]) => parseTheme(text, f));
+const thCur = () => themes[thSel];
+
+function fillThemeList() {
+  const sel = $("thList");
+  sel.textContent = "";
+  themes.forEach((t, i) => { const o = document.createElement("option"); o.value = i; o.textContent = `${i + 1}. ${t.name}`; sel.append(o); });
+  sel.value = thSel;
+  const t = thCur();
+  $("thName").value = t ? t.name : "";
+  $("thDel").disabled = busy || themes.length <= 1;
+  $("thAdd").disabled = busy || themes.length >= TH.max_themes;
+  $("thUp").disabled = busy || thSel === 0;
+  $("thDown").disabled = busy || thSel >= themes.length - 1;
+  fillRoles();
+}
+
+function roleRow(key, value, onPick) {
+  const row = document.createElement("div"); row.className = "role";
+  const [label, help] = ROLE_INFO[key];
+  const l = document.createElement("label"); l.textContent = label;
+  const sm = document.createElement("small"); sm.textContent = help; l.append(sm);
+  const pick = document.createElement("input"); pick.type = "color"; pick.value = hex6(value); pick.setAttribute("aria-label", label);
+  const code = document.createElement("input"); code.className = "code"; code.value = hex4(value); code.maxLength = 7; code.spellcheck = false;
+  code.title = "The radio's 4-digit colour code; RRGGBB works too";
+  const set = c => { pick.value = hex6(c); code.value = hex4(c); onPick(c); };
+  pick.addEventListener("input", () => { const c = parseColour(pick.value); set(c); });
+  code.addEventListener("change", () => { const c = parseColour(code.value); if (c === null) { code.value = hex4(value); return; } value = c; set(c); });
+  row.append(l, pick, code);
+  return row;
+}
+
+function fillRoles() {
+  const box = $("thRoles"); box.textContent = "";
+  const t = thCur(); if (!t) return;
+  const head = txt => { const h = document.createElement("h3"); h.textContent = txt; box.append(h); };
+  const groups = [["Screen", ["background", "text", "bright", "dim", "line", "backdrop"]], ["Menus and titles", ["list_text", "select_bg", "select_text", "title_bg", "title_text"]],
+                  ["Main screen", ["second", "green", "gray", "alert", "red"]]];
+  for (const [g, keys] of groups) { head(g); for (const k of keys) box.append(roleRow(k, t.c[k], c => { t.c[k] = c; drawThemePreview(); })); }
+  head("Signal meter (13 segments, fading between these)");
+  for (const k of ["low", "high", "top"]) box.append(roleRow("meter_" + k, t[k], c => { t[k] = c; t.meter = meterFrom(t.low, t.high, t.top); drawThemePreview(); }));
+  drawThemePreview();
+}
+
+function drawThemePreview() {
+  const t = thCur(); if (!t) return;
+  const C = k => hex6(t.c[k]);
+  const text = (g, s, x, y, col) => { g.fillStyle = col; g.fillText(s, x, y); };
+  // Menu over the logo (a plain gradient stands in for it).
+  let g = $("thMenu").getContext("2d");
+  g.font = "10px Consolas, 'Courier New', monospace"; g.textBaseline = "top";
+  for (let y = 0; y < 128; y++) { g.fillStyle = hex6(blend565(t.c.background, t.c.backdrop, Math.max(0, (y - 14) / 114) * 0.8)); g.fillRect(0, y, 160, 1); }
+  g.fillStyle = C("title_bg"); g.fillRect(0, 0, 160, 13);
+  text(g, "SETTINGS", 56, 2, C("title_text"));
+  ["CURRENT CHANNEL", "ALL CHANNELS", "AUDIO", "DISP", "KEYS", "ANI", "SYSTEM"].forEach((row, i) => {
+    const y = 15 + i * 16;
+    if (i === 3) { g.fillStyle = C("select_bg"); g.fillRect(0, y, 160, 15); }
+    text(g, row, 4, y + 3, i === 3 ? C("select_text") : C("list_text"));
+  });
+  // Main screen.
+  g = $("thMain").getContext("2d");
+  g.font = "10px Consolas, 'Courier New', monospace"; g.textBaseline = "top";
+  g.fillStyle = C("background"); g.fillRect(0, 0, 160, 128);
+  text(g, "12:34", 3, 2, C("text")); text(g, "7.9V", 70, 2, C("gray"));
+  for (let i = 0; i < 4; i++) { g.fillStyle = C("green"); g.fillRect(122 + i * 9, 3, 6, 8); }
+  g.fillStyle = C("line"); g.fillRect(0, 13, 160, 1);
+  g.fillStyle = C("select_bg"); g.fillRect(0, 16, 160, 46);
+  text(g, "A  VFO      RX", 4, 19, C("select_text"));
+  g.font = "bold 16px Consolas, 'Courier New', monospace"; text(g, "146.52000", 4, 36, C("select_text"));
+  g.font = "10px Consolas, 'Courier New', monospace";
+  text(g, "B  CH 001", 4, 67, C("dim"));
+  g.font = "bold 16px Consolas, 'Courier New', monospace"; text(g, "162.55000", 4, 80, C("second"));
+  g.font = "10px Consolas, 'Courier New', monospace";
+  t.meter.forEach((m, i) => { g.fillStyle = hex6(i < 9 ? m : t.c.line); g.fillRect(3 + i * 9, 110, 7, 10); });
+  text(g, "TX", 136, 110, C("alert"));
+}
+
+function openThemes() {
+  if (!themes.length) {
+    themes = builtinThemes(); thSel = 0;
+    $("themesInfo").textContent = "Showing the themes that come with this repo. Click Read from radio to see what's on yours.";
+  }
+  $("themesErr").textContent = "";
+  fillThemeList();
+  if (!$("themesDlg").open) $("themesDlg").showModal();
+}
+
+function checkThemes() {
+  const names = themes.map(t => t.name.trim());
+  if (names.some(n => !n)) return "Every theme needs a name.";
+  const dup = names.find((n, i) => names.indexOf(n) !== i);
+  return dup ? `Two themes are called ${dup}. Rename one.` : "";
+}
+
+async function readThemeBytes(link, n) {
+  const out = new Uint8Array(Math.ceil(n / 64) * 64);
+  for (let off = 0; off < out.length; off += 64) {
+    let r;
+    try { r = await link.send(CMD_FLASH_READ, (TH.addr + off) / 64); }
+    catch (e) { if (e.refused) throw new Error("This radio's firmware can't read themes. Flash UV-5RM_Custom_Firmware.BF from this repo first."); throw e; }
+    out.set(r.data, off);
+  }
+  return out;
+}
+
+async function readThemes() {
+  setBusy(true);
+  $("themesErr").textContent = ""; $("themesInfo").textContent = "Reading the radio...";
+  try {
+    const list = await withLink(async link => {
+      const head = await readThemeBytes(link, 64);
+      let list = null;
+      if (TH.magic.every((m, i) => head[i] === m) && head[4] >= 1 && head[4] <= TH.max_themes)
+        list = unpackThemes(await readThemeBytes(link, TH.header_bytes + head[4] * TH.entry_bytes));
+      await link.end();
+      return list;
+    });
+    if (!list) { $("themesInfo").textContent = "This radio has no themes installed, so it uses its built-in amber phosphor. Pick or make some, then click Write to radio."; return; }
+    themes = list; thSel = 0; fillThemeList();
+    $("themesInfo").textContent = `Read ${list.length} themes from your radio.`;
+  } catch (e) { $("themesInfo").textContent = ""; $("themesErr").textContent = describeError(e); }
+  finally { setBusy(false); fillThemeList(); }
+}
+
+async function writeThemes() {
+  const err = checkThemes();
+  if (err) { $("themesErr").textContent = err; return; }
+  const target = packThemes(themes);
+  const used = TH.header_bytes + themes.length * TH.entry_bytes;
+  setBusy(true);
+  $("themesErr").textContent = ""; $("themesInfo").textContent = "Writing. Don't unplug the radio...";
+  try {
+    const ok = await withLink(async link => {
+      for (let off = 0; off < TH.sector; off += 512) await link.send(CMD_THEME_WRITE, off, target.subarray(off, off + 512), off ? 2000 : 5000);
+      const back = await readThemeBytes(link, used);
+      await link.end();
+      return sameBytes(back, target.subarray(0, back.length));
+    });
+    if (!ok) { $("themesInfo").textContent = ""; $("themesErr").textContent = "The radio didn't read back what was written. Click Write to radio again."; return; }
+    $("themesInfo").textContent = "";
+    setNotice(`${themes.length} themes written and checked. The radio is restarting; pick one in SETTINGS → DISP → THEME.`, "ok");
+    $("themesDlg").close();
+  } catch (e) {
+    $("themesInfo").textContent = "";
+    $("themesErr").textContent = describeError(e) + (e && e.refused ? " Your firmware may be too old for themes." : "");
+  } finally { setBusy(false); fillThemeList(); }
+}
+
+async function openThemeFiles(files) {
+  $("themesErr").textContent = "";
+  try {
+    const got = [];
+    for (const f of files) got.push(parseTheme(await f.text(), f.name));
+    for (const t of got) {
+      const i = themes.findIndex(x => x.name === t.name);
+      if (i >= 0) themes[i] = t; else themes.push(t);
+    }
+    if (themes.length > TH.max_themes) { themes.length = TH.max_themes; $("themesErr").textContent = `The radio holds ${TH.max_themes} themes; the rest were left out.`; }
+    thSel = Math.max(0, themes.findIndex(x => x.name === got[got.length - 1].name));
+    $("themesInfo").textContent = `Opened ${got.length} theme${got.length === 1 ? "" : "s"}. Themes with the same name were replaced.`;
+    fillThemeList();
+  } catch (e) { $("themesErr").textContent = e.message; }
+}
+
 /* ---------- wiring ---------- */
 $("startRadio").addEventListener("click", readFromRadio);
 $("startBuiltin").addEventListener("click", () => {
-  loadCsvText(BUILTIN_CSV, "Clark County list");
-  setNotice("Showing the Clark County list and its bands. Edit anything, then click Write to radio. Channels on your radio that aren't in this list will be removed.", "ok");
+  loadCsvText(BUILTIN_CSV, "defaults");
+  setNotice("Showing the default channels and bands. Every channel is receive only. Edit anything, then click Write to radio. Channels on your radio that aren't in this list will be removed.", "ok");
 });
+/* Replaces the list with the defaults. After reading a radio it stays the radio's list to write to. */
+function useDefaults() {
+  if (!okToLeave()) return;
+  const radio = radioTable;
+  const b = channelsFromCsv(BUILTIN_CSV);
+  showList(b.chans, b.bands, b, radio ? "defaults, for your radio" : "defaults", { radio, dirty: !!radio });
+  setNotice(`Filled in the ${b.chans.length} default channels, all receive only, and ${b.bands.length} bands.` + (radio ? " Click Write to radio to put them on your radio; it replaces every channel on it." : ""), "ok");
+}
+$("useDefaults").addEventListener("click", useDefaults);
 $("changeList").addEventListener("click", () => { if (okToLeave()) { showStart(); setNotice("Pick where to start."); } });
 $("search").addEventListener("input", render);
 $("addCh").addEventListener("click", () => openEditor(null, -1));
@@ -1406,6 +1697,33 @@ $("qClose").addEventListener("click", () => $("quickDlg").close());
 $("qDefaults").addEventListener("click", () => { fillQuick(QUICK_DEFAULTS); $("quickInfo").textContent = "Built-in messages filled in. Click Write to radio to put them on the radio."; });
 // Escape mustn't close the dialog halfway through a write.
 $("quickDlg").addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+$("themesBtn").addEventListener("click", openThemes);
+$("startThemes").addEventListener("click", openThemes);
+$("thRead").addEventListener("click", readThemes);
+$("thWrite").addEventListener("click", writeThemes);
+$("thClose").addEventListener("click", () => $("themesDlg").close());
+$("themesDlg").addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+$("thBuiltin").addEventListener("click", () => { themes = builtinThemes(); thSel = 0; fillThemeList(); $("themesInfo").textContent = "The built-in themes are filled in. Click Write to radio to put them on the radio."; });
+$("thList").addEventListener("change", () => { thSel = +$("thList").value; fillThemeList(); });
+$("thName").addEventListener("input", () => {
+  const t = thCur(); if (!t) return;
+  const v = $("thName").value.toUpperCase().replace(/[^\x20-\x7E]/g, "").slice(0, TH.name_bytes);
+  if (v !== $("thName").value) $("thName").value = v;
+  t.name = v; $("thList").options[thSel].textContent = `${thSel + 1}. ${v}`;
+});
+$("thAdd").addEventListener("click", () => {
+  const t = thCur(), base = t.name.slice(0, TH.name_bytes - 2);
+  let n = 2; while (themes.some(x => x.name === `${base} ${n}`)) n++;
+  themes.splice(thSel + 1, 0, { ...t, name: `${base} ${n}`.slice(0, TH.name_bytes), c: { ...t.c }, meter: [...t.meter] });
+  thSel++; fillThemeList(); $("thName").focus();
+});
+$("thDel").addEventListener("click", () => { themes.splice(thSel, 1); thSel = Math.min(thSel, themes.length - 1); fillThemeList(); });
+for (const [id, d] of [["thUp", -1], ["thDown", 1]]) $(id).addEventListener("click", () => {
+  const j = thSel + d; [themes[thSel], themes[j]] = [themes[j], themes[thSel]]; thSel = j; fillThemeList();
+});
+$("thSave").addEventListener("click", () => { const t = thCur(); saveFile(t.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".txt", themeText(t), "text/plain"); $("themesInfo").textContent = "Saved to your Downloads folder. Put it in themes/ to install it with install_themes.py, or open it here later."; });
+$("thFiles").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) openThemeFiles(f); });
+$("thOpen").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("thFiles").click(); } });
 $("confirmNo").addEventListener("click", () => { $("confirmDlg").close(); pendingTarget = pendingCurrent = null; setNotice("Canceled. Nothing was written."); });
 $("confirmYes").addEventListener("click", () => { $("confirmDlg").close(); finishUpload(); });
 $("saveCsv").addEventListener("click", () => {
@@ -1423,10 +1741,9 @@ $("fileIn").addEventListener("change", e => {
 document.querySelector(".filebtn").addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("fileIn").click(); }
 });
-window.addEventListener("resize", placeLogo);
 window.addEventListener("beforeunload", e => { if (dirty || busy) { e.preventDefault(); e.returnValue = ""; } });
 
-try { const b = channelsFromCsv(BUILTIN_CSV); $("builtinInfo").textContent = `The ${b.chans.length} channels and ${b.bands.length} bands that come with this repo.`; } catch (e) {}
+try { const b = channelsFromCsv(BUILTIN_CSV); $("builtinInfo").textContent = `NOAA weather, GMRS/FRS, MURS and PMR446: ${b.chans.length} channels, all receive only, in ${b.bands.length} bands.`; } catch (e) {}
 if (!serialOk) $("noSerial").classList.remove("hidden");
 showStart();
 </script>

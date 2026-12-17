@@ -1,18 +1,22 @@
 """Build UV-5RM_Channels.html (read, edit, make bands, write) and a test copy that drives it against a
 simulated radio.
 
-usage: py build_channels_page.py CHANNEL_CSV FIRMWARE_SRC BACKGROUND_PNG OUT_DIR [RADIO_DUMP]
+usage: py build_channels_page.py OUT_DIR [--test]
 
-CHANNEL_CSV is the built-in list (Clark_County_NV_UV-5RM_CHIRP.csv). With RADIO_DUMP (a channel table
-read from a radio programmed with that list), it also writes channels_test.html next to this script:
-open it in Chrome and every value in the RESULT line should read true or match the expected text.
+Everything it needs is in this repo: the default channels and bands (channels_builtin.csv), the
+firmware source, the themes (themes/*.txt) and install_themes.py, whose theme rules the page uses.
+With --test it also writes channels_test.html next to this script, which drives the page against a
+simulated radio: open it in Chrome and check the RESULT line.
 """
-import base64, io, json, os, re, sys
-from PIL import Image
+import base64, csv, glob, io, json, os, re, sys
 
-csv_path, firmware_src, bg_path, out_dir = sys.argv[1:5]
-dump_path = sys.argv[5] if len(sys.argv) > 5 else None
 here = os.path.dirname(os.path.abspath(__file__))
+out_dir = sys.argv[1]
+test = sys.argv[2:] == ["--test"]
+csv_path = os.path.join(here, "channels_builtin.csv")
+firmware_src = os.path.join(here, "..", "firmware-source")
+sys.path.insert(0, here)
+import install_themes as th
 
 
 def embed(v):
@@ -44,17 +48,22 @@ app_addr = int(re.search(r"OVERLAY_APP_ADDR: u32 = (0x[0-9A-Fa-f_]+);", fmap).gr
 slots = int(re.search(r"OVERLAY_SLOT_COUNT: u8 = (\d+);", fmap).group(1))
 assert app_addr + slots * 32 * 1024 == 0x194000 and "SAT_TABLE_BASE: u32 = addr::OVERLAY_DATA_ADDR;" in cps
 
-# Same black-level pull as the radio's logo.
-img = Image.open(bg_path).convert("RGB")
-bg = img.getpixel((5, 5))[0]
-lut = [max(0, c - bg) * 255 // (255 - bg) for c in range(256)]
-img = img.point(lut * 3)
-buf = io.BytesIO()
-img.save(buf, "PNG", optimize=True)
-background = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+# Themes: the page writes them where the firmware reads them, in the layout install_themes.py uses.
+theme_rs = open(os.path.join(firmware_src, "theme.rs"), encoding="utf-8").read()
+frame_rs = open(os.path.join(firmware_src, "src", "cps", "frame.rs"), encoding="utf-8").read()
+for fragment in (f"THEMES_ADDR: u32 = 0x{th.THEMES_ADDR >> 16:X}_{th.THEMES_ADDR & 0xFFFF:04X};", 'MAGIC: [u8; 4] = *b"THM1";',
+                 f"HEADER_BYTES: u32 = {th.HEADER_BYTES};", f"NAME_BYTES: usize = {th.NAME_BYTES};", f"ENTRY_BYTES: u32 = {th.ENTRY_BYTES};",
+                 f"MAX_THEMES: u8 = {th.MAX_THEMES};", f"ROLES: usize = {len(th.ROLES) + th.METER_SEGMENTS};", "CMD_THEME_WRITE: u8 = 0x54;"):
+    assert fragment in theme_rs + frame_rs, fragment
+theme_files = [[os.path.basename(f), open(f, encoding="utf-8").read()] for f in sorted(glob.glob(os.path.join(th.THEMES_DIR, "*.txt")))]
+for name, text in theme_files:  # the page parses these itself; fail here if the installer wouldn't take them
+    th.load(os.path.join(th.THEMES_DIR, name))
+theme_format = {"roles": th.ROLES, "defaults": {k: v for k, v in th.DEFAULTS.items()}, "meter_segments": th.METER_SEGMENTS,
+                "addr": th.THEMES_ADDR, "sector": th.SECTOR, "magic": list(th.MAGIC), "header_bytes": th.HEADER_BYTES,
+                "name_bytes": th.NAME_BYTES, "entry_bytes": th.ENTRY_BYTES, "max_themes": th.MAX_THEMES}
 
 page = open(os.path.join(here, "channels_template.html"), encoding="utf-8").read()
-for key, val in (("__SKULL__", background), ("__CSV__", embed(csv_text)), ("__DCS__", embed(dcs)), ("__CTCSS__", embed(ctcss)), ("__QUICK__", embed(quick))):
+for key, val in (("__THEME_FILES__", embed(theme_files)), ("__THEME_FORMAT__", embed(theme_format)), ("__CSV__", embed(csv_text)), ("__DCS__", embed(dcs)), ("__CTCSS__", embed(ctcss)), ("__QUICK__", embed(quick))):
     assert key in page, key
     page = page.replace(key, val)
 out = os.path.join(out_dir, "UV-5RM_Channels.html")
@@ -62,11 +71,32 @@ with open(out, "w", encoding="utf-8", newline="\n") as f:
     f.write(page)
 print("wrote", out, os.path.getsize(out), "bytes")
 
-if dump_path:
-    dump = open(dump_path, "rb").read()[:32000]
-    assert len(dump) == 32000
+if test:
+    # The tests' list: the defaults, then filler channels to 349 so writes span several flash
+    # sectors. 100-349 are repeater-style (+600 kHz, 100.0 tone) in REPEATERS; 51-99 are in no band.
+    # 234 has a DCS tone and 303 transmits outside the transmit plan.
+    rows = list(csv.reader(io.StringIO(csv_text)))
+    head = rows[0]
+    col = {h: i for i, h in enumerate(head)}
+    for n in range(len(rows), 350):
+        f = rows[1][:]
+        mhz = 144.0 + (n - 51) * 0.0125
+        vals = {"Location": str(n), "Name": f"TEST {n}", "Frequency": f"{mhz:.6f}", "Duplex": "", "Offset": "0.000000",
+                "Tone": "", "Mode": "FM", "Power": "5.0W", "Comment": f"Test channel {n}", "Bands": "", "BandList": ""}
+        if n >= 100:
+            vals.update(Duplex="+", Offset="0.600000", Tone="Tone", rToneFreq="100.0", Bands="REPEATERS")
+        if n == 234:
+            vals.update(Name="SKY/ARES", Frequency="147.180000", Tone="DTCS", DtcsCode="244", RxDtcsCode="244")
+        if n == 303:
+            vals.update(Frequency="445.625000", Offset="5.000000", Tone="")
+        for k, v in vals.items():
+            f[col[k]] = v
+        rows.append(f)
+    buf = io.StringIO(); csv.writer(buf, lineterminator="\r\n").writerows(rows)
+    packed = th.pack([th.load(os.path.join(th.THEMES_DIR, f)) for f, _ in theme_files])
     tests = open(os.path.join(here, "channels_tests.js"), encoding="utf-8").read()
-    inject = "<script>const RADIO_DUMP_B64 = " + embed(base64.b64encode(dump).decode()) + ";\n" + tests + "</script>\n</body>"
+    inject = ("<script>const TEST_CSV = " + embed(buf.getvalue()) + ";\n"
+              + "const THEMES_PACKED_B64 = " + embed(base64.b64encode(packed).decode()) + ";\n" + tests + "</script>\n</body>")
     test_out = os.path.join(here, "channels_test.html")
     with open(test_out, "w", encoding="utf-8", newline="\n") as f:
         f.write(page.replace("</body>", '<pre id="testout"></pre>\n' + inject))

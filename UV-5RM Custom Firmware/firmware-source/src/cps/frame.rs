@@ -13,6 +13,7 @@ pub const CMD_APP_ERASE: u8 = 0x41; // 'A'
 pub const CMD_APP_WRITE: u8 = 0x61; // 'a'
 
 pub const CMD_SAT_WRITE: u8 = 0x53; // 'S'
+pub const CMD_THEME_WRITE: u8 = 0x54; // 'T': installs themes
 
 pub const CMD_READ_FLASH_RAW: u8 = 0x44; // 'D'
 

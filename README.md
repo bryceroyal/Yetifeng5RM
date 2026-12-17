@@ -23,7 +23,7 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
-| **Look and feel** | Skull start-up logo with snow falling over it, an amber-phosphor colour scheme (amber text on black, the selected side and menu row inverted, a dark green logo behind menus), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying other schemes on the radio |
+| **Look and feel** | Skull start-up logo with snow falling over it, colour themes you pick in `SETTINGS` (eight come with it, from amber phosphor to LCARS, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 
@@ -69,7 +69,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 63369d280800d3b6
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ac00ca9a6af11b58
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -79,9 +79,15 @@ everything back to confirm it.
 py source-changes\setup_radio.py COM3 skull_logo.rgb565 64 apps
 ```
 
-**5. Turn on transmit.** It starts off as a safety step. Go to `SETTINGS` and set `TXINH` to off.
+**5. Install the themes** (optional; without them the radio uses its built-in amber phosphor):
 
-**6. Set up bands.** Your radio keeps the channels it already had, but it has no bands until you
+```
+py source-changes\install_themes.py COM3
+```
+
+**6. Turn on transmit.** It starts off as a safety step. Go to `SETTINGS` and set `TXINH` to off.
+
+**7. Set up bands.** Your radio keeps the channels it already had, but it has no bands until you
 write them from the PC. Until then, `Band` only offers `ALL` and `CUSTOM RANGE`. See
 [Programming channels](#programming-channels).
 
@@ -95,8 +101,8 @@ its main screen, pick where to start:
 
 | Start from | Use it to |
 |---|---|
-| **Read my radio** | Change the channels and bands already on it. A radio with no bands yet starts with the Clark County ones |
-| **Clark County list** | Load the list in this repo, for Clark County, Nevada, with its 11 bands. Check it suits your area |
+| **Read my radio** | Change the channels and bands already on it, exactly as they are. A radio with no bands yet reads with none: click **Use defaults** to fill in the defaults, or make your own with **New band** |
+| **Use defaults** | 50 channels, **all receive only**, in 12 bands: NOAA weather WX1-WX7 (1-7), GMRS/FRS 1-22 (8-29), MURS 1-5 (30-34) and PMR446 1-16 (35-50). See below |
 | **Open a file** | Reopen a list you saved, or a backup made while writing |
 
 The page lists your channels under each band. A **band** is a set of channels, like Weather or Air:
@@ -124,6 +130,31 @@ radio** shows the ones on your radio, and **Write to radio** saves your changes 
 is up to 50 characters, and letters become capitals. **Use built-in messages** puts back the ones the
 radio came with. Writing them doesn't touch your channels.
 
+**The defaults:** every channel is receive only, so nothing transmits by accident. To transmit on one,
+click it and change **Receive only** to **Same as receive**. **Use defaults** is also in the list view, next to **New
+band**: after **Read my radio** it replaces the list with the defaults, and **Write to radio** then puts
+them on that radio, replacing every channel on it.
+
+The 12 bands are WEATHER, POLICE FIRE EMS, FED & GOV, UTILITIES, RAILROAD, AIR TRAFFIC, REPEATERS, FRS,
+GMRS, MURS, FRS GMRS MURS and PMR446. Weather, GMRS/FRS, MURS and PMR446 channels are in their own bands;
+GMRS channels are also in FRS and FRS GMRS MURS, and MURS channels in FRS GMRS MURS. The rest start
+empty, ready for your own channels.
+
+Each channel's width and power follow its service's rules, as far as the radio allows. The radio has
+High (about 8 W), Mid (about 5 W) and Low (about 1 W). GMRS 1-7 are on Mid, for their 5 W limit, and
+GMRS 15-22 on High; GMRS 8-14, MURS and PMR446 are on Low. GMRS 8-14 and PMR446 allow only 0.5 W,
+below the radio's lowest setting. GMRS needs an FCC licence, and PMR446 is licence-free in Europe but
+not in the US. This radio isn't type-accepted for GMRS, MURS or PMR446, so check what's legal where you
+are before you transmit.
+
+**Themes:** click **Themes**, on the start screen or at the top of the page. It starts with the themes
+from `themes/`; **Read from radio** shows the ones on your radio instead. Pick a theme to change each
+colour with a colour picker, or type the radio's 4-digit code. Colours snap to the ones the radio's
+screen can show, and two mock-ups show a menu and the main screen as you go. **Copy**, **Delete** and the
+arrows add, remove and reorder themes. **Save theme to file** and **Open theme files** use the same
+`.txt` files as `themes/`. **Write to radio** replaces every theme on the radio and checks them; your
+channels and everything else stay as they are.
+
 ## Settings
 
 `SETTINGS` splits the old `RADIO` menu in two, so it's clear what a change affects:
@@ -149,6 +180,38 @@ radio came with. Writing them doesn't touch your channels.
 - **Search (green key):** `KEYS` → `SRCH-SH` and `SRCH-LG` set what a short and a long press do. The
   default short press, `BANDS`, opens the Band menu. If you give it something else, set `BANDS` on
   another key, or the radio has no way to change band.
+
+## Themes
+
+`SETTINGS` → `DISP` → `THEME` picks the colours for the whole radio, apps included. While editing it,
+up and down switch the screen to each theme straight away; Menu keeps it and Exit goes back.
+
+Each theme is a text file in `UV-5RM Custom Firmware/themes/`: a `name` (up to 16 characters) and a
+colour per role, as `RRGGBB` or as the radio's own 4-digit RGB565 (the codes COLORS shows). Lines
+starting with `#` are comments. The files are installed in name order, up to 50:
+
+| Setting | What it colours | If left out |
+|---|---|---|
+| `background`, `text`, `bright`, `dim`, `line`, `alert`, `green` | Screen, normal text, highlights, hints, rules and grids, transmit and warnings, battery | Required |
+| `list_text` | Unselected menu rows | `text` |
+| `second` | The other side's frequency on the main screen | `dim` |
+| `red` | Apps' transmit indicators | `alert` |
+| `gray` | Battery voltage | `dim` |
+| `select_bg`, `select_text` | Selected rows and the selected A/B side | `bright`, `background` |
+| `title_bg`, `title_text` | Title bars | `background`, `bright` |
+| `backdrop` | The logo's tint behind menus, at its brightest | `line` |
+| `meter_low`, `meter_high`, `meter_top` | Signal meter: 10 steps low to high, then 3 to top | `line`, `bright`, `green` |
+| `meter` | Or all 13 meter segments, weakest first | |
+
+```
+py source-changes\install_themes.py --check                 checks the files
+py source-changes\install_themes.py --preview previews       draws rough mock-ups
+py source-changes\install_themes.py COM3                    installs them all
+```
+
+Installing replaces every installed theme and reads them back to check; nothing else on the radio
+changes. `UV-5RM_Channels.html` can also edit and install themes, with a colour picker and previews. The boot logo and snow keep their own colours, as do SPECTRUM's waterfall and BAND SWEEP's
+graph.
 
 ## Using TEXT
 
@@ -244,8 +307,11 @@ them with the programming port's satellite-table command and reads them back wit
 so they need no firmware change. To fit them in its 8 KB, `textapp` uses its own small byte-copy
 routines in place of the library's faster but much larger ones.
 
-`source-changes` holds the PC tools. `build_channels_page.py`
-rebuilds `UV-5RM_Channels.html` from `channels_template.html`, taking its tone lists from the firmware. `source-changes/simulator` runs
+`source-changes` holds the PC tools. `py source-changes\build_channels_page.py .` (from the repo root)
+rebuilds `UV-5RM_Channels.html` from `channels_template.html` and the defaults in
+`channels_builtin.csv`, taking its tone lists from the firmware and its themes and theme rules from
+`themes/` and `install_themes.py`. Adding `--test` also writes `channels_test.html`, which runs the
+page's tests against a simulated radio when opened in Chrome. `source-changes/simulator` runs
 the apps against a simulated radio, with no hardware needed:
 
 ```

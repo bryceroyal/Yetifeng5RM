@@ -1,0 +1,17 @@
+# Amber phosphor, one colour only, like an old amber terminal.
+name        AMBER PHOSPHOR
+background  000000
+text        CC6C00
+bright      FFA000
+dim         8A4800
+line        381C00
+list_text   A85800
+second      B06000
+alert       FFD080   # pale amber, so warnings still stand out
+red         FFD080
+green       FFA000
+gray        8A4800
+backdrop    5A3000
+meter_low   502800
+meter_high  FFA000
+meter_top   FFD080

@@ -6,7 +6,7 @@ use embedded_graphics::mono_font::ascii::FONT_6X10;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 
-const FG: Rgb565 = super::theme::TEXT;
+use super::theme::TEXT as FG;
 
 const HEADER_Y: i32 = 4;
 const HEADER_H: i32 = 26;
@@ -52,7 +52,7 @@ where
             }
             if prev.freq_hz != snap.freq_hz {
                 clear_strip(lcd, FREQ_Y, FREQ_H);
-                draw_frequency(lcd, snap.freq_hz, 60, FG);
+                draw_frequency(lcd, snap.freq_hz, 60, FG());
             }
         }
     }
@@ -67,9 +67,9 @@ where
     clear_strip(lcd, 0, SCREEN_H);
 
     draw_header(lcd, app);
-    draw_frequency(lcd, app.watching_freq_hz(), 60, FG);
+    draw_frequency(lcd, app.watching_freq_hz(), 60, FG());
 
-    super::font::text(lcd, "UP/DN STEP  #/EXIT STOP", 4, 120, &FONT_6X10, FG, None);
+    super::font::text(lcd, "UP/DN STEP  #/EXIT STOP", 4, 120, &FONT_6X10, FG(), None);
 }
 
 fn draw_header<D>(lcd: &mut D, app: &app::App)
@@ -90,7 +90,7 @@ where
         header.write_str(" ").ok();
         header.write_str(dir).ok();
     }
-    super::font::text(lcd, header.as_str(), 4, 14, &FONT_6X10, FG, None);
+    super::font::text(lcd, header.as_str(), 4, 14, &FONT_6X10, FG(), None);
     if app.watching_is_channel_mode() {
         let hz = app.watching_freq_hz();
         let mut line: TextBuf<26> = TextBuf::new();
@@ -99,6 +99,6 @@ where
         put_dec(&mut line, hz / 1_000_000);
         line.write_str(".").ok();
         put_0(&mut line, hz / 100 % 10_000, 4);
-        super::font::text(lcd, line.as_str(), 4, 27, &FONT_6X10, FG, None);
+        super::font::text(lcd, line.as_str(), 4, 27, &FONT_6X10, FG(), None);
     }
 }

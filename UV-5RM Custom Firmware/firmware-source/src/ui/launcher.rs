@@ -44,6 +44,6 @@ where
         let _ = buf.write_str("LDERR ");
         super::put_dec(&mut buf, err as u32);
         let y = crate::drivers::st7735::HEIGHT as i32 - 9;
-        super::font::text(lcd, buf.as_str(), 2, y, &FONT_5X8, super::theme::RED, None);
+        super::font::text(lcd, buf.as_str(), 2, y, &FONT_5X8, super::theme::RED(), None);
     }
 }
