@@ -599,7 +599,11 @@ fn draw_rx_status<D>(
     let (bg, ink) = side_colors(app, i);
     fill(lcd, CONTENT_X, top, LABEL_X - CONTENT_X, ROW1_H, bg);
     let (label, color) = match text_kind {
-        RxStatusText::Tx => ("TX", ALERT()),
+        // A badge in the warning colour, so TX shows on any side colour.
+        RxStatusText::Tx => {
+            fill(lcd, MARGIN - 2, top + 1, 2 * SMALL_W + 3, ROW1_H - 1, ALERT());
+            ("TX", BG())
+        }
         RxStatusText::Rx => ("RX", ink.unwrap_or(GREEN())),
         RxStatusText::LastSignal => (">>", ink.unwrap_or(AMBER())),
         RxStatusText::None => return,
