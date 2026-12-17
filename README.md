@@ -23,7 +23,7 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
-| **Look and feel** | Skull start-up logo with snow falling over it, colour themes you pick in `SETTINGS` (eight come with it, from amber phosphor to LCARS, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
+| **Look and feel** | Skull start-up logo with snow falling over it, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 
@@ -79,7 +79,7 @@ everything back to confirm it.
 py source-changes\setup_radio.py COM3 skull_logo.rgb565 64 apps
 ```
 
-**5. Install the themes** (optional; without them the radio uses its built-in amber phosphor):
+**5. Install the themes** (optional; without them the radio uses its built-in Phosphor Amber colours):
 
 ```
 py source-changes\install_themes.py COM3
@@ -197,6 +197,12 @@ channels and everything else stay as they are.
 
 `SETTINGS` → `DISP` → `THEME` picks the colours for the whole radio, apps included. While editing it,
 up and down switch the screen to each theme straight away; Menu keeps it and Exit goes back.
+
+The themes that come with it, in the order the radio lists them: COLORBLIND (blue and orange, for
+red/green colour blindness), CYBERPUNK, DARK TACTICOOL, DECEMBERWEEN, GRAYSCALE, HALLOWEEN, LCARS,
+LIGHT, MLP (pastels), PHOSPHOR (amber, green and red mixed), PHOSPHOR AMBER, PHOSPHOR GREEN and
+PHOSPHOR RED. Installing them moves your saved choice to whichever theme is now in its place, so
+pick yours again after installing.
 
 Each theme is a text file in `UV-5RM Custom Firmware/themes/`: a `name` (up to 16 characters) and a
 colour per role, as `RRGGBB` or as the radio's own 4-digit RGB565 (the codes COLORS shows). Lines

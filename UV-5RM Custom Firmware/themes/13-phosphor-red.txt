@@ -1,5 +1,5 @@
 # Red, for keeping night vision: everything in dim reds.
-name        RED PHOSPHOR
+name        PHOSPHOR RED
 background  000000
 text        B81C00
 bright      FF3010

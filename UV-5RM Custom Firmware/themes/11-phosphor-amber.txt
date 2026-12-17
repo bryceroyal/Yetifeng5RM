@@ -1,5 +1,5 @@
 # Amber phosphor, one colour only, like an old amber terminal.
-name        AMBER PHOSPHOR
+name        PHOSPHOR AMBER
 background  000000
 text        CC6C00
 bright      FFA000

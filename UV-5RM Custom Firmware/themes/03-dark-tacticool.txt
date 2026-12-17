@@ -1,0 +1,21 @@
+# Coyote brown, flat dark earth, ranger green and wolf gray, kept very dim for night use.
+name        DARK TACTICOOL
+background  050404
+text        766D5A   # khaki
+bright      8D764A   # flat dark earth
+dim         4D4A43   # wolf gray
+line        1C1914   # dark earth
+list_text   6C6350
+second      575147   # gray
+alert       8C3B20   # burnt orange
+red         81291D
+green       4B5529   # ranger green
+gray        585650
+select_bg   372A1D   # coyote brown
+select_text 9E947B
+title_bg    1C1C19   # gunmetal gray
+title_text  8D764A
+backdrop    1D1812   # brown
+meter_low   231E17
+meter_high  8D764A
+meter_top   4B5529

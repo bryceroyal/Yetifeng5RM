@@ -1,0 +1,21 @@
+# Decemberween (Saturnalia, Yule, Christmas): snow white on pine, holly red and gold.
+name        DECEMBERWEEN
+background  06120A   # deep pine
+text        E8E8E0   # snow
+bright      FFD24A   # gold
+dim         4E9A5E   # pine green
+line        1A3A22
+list_text   C8D0C8
+second      9AB0A0
+alert       FF3A30
+red         E02020
+green       40D060
+gray        8A9A90
+select_bg   B01818   # holly red
+select_text FFF4E0
+title_bg    0E4A22   # pine
+title_text  FFD24A
+backdrop    123A1E
+meter_low   1E5A2E   # signal: pine up to bright green, then gold
+meter_high  40D060
+meter_top   FFD24A
