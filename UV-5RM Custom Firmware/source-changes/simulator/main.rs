@@ -33,6 +33,9 @@ mod flash_map {
     }
 }
 
+mod screens;
+pub use screens::{app, device};
+
 mod drivers {
     pub mod st7735 {
         pub const WIDTH: u16 = 160;
@@ -84,6 +87,40 @@ pub mod ui {
     pub mod font;
     #[path = "../../../firmware-source/src/ui/list.rs"]
     pub mod list;
+    #[path = "../../../firmware-source/src/ui/icons.rs"]
+    pub mod icons;
+    #[path = "../../../firmware-source/src/ui/standby.rs"]
+    mod standby;
+
+    /// The main screen drawn from scratch.
+    pub fn draw_main<D: DrawTarget<Color = Rgb565>>(lcd: &mut D, app: &crate::app::App) {
+        standby::draw_standby(lcd, app, &mut standby::Cache::new());
+    }
+
+    // The firmware's number formatter (src/ui/mod.rs), which the main screen uses.
+    pub fn ascii_str(bytes: &[u8]) -> &str {
+        core::str::from_utf8(bytes).unwrap_or("")
+    }
+    pub fn put_num(w: &mut dyn Sink, mut v: u32, width: u8, pad: u8, base: u32) {
+        let mut b = [pad; 10];
+        let mut i = b.len();
+        loop {
+            i -= 1;
+            b[i] = b"0123456789ABCDEF"[(v % base) as usize];
+            v /= base;
+            if v == 0 || i == 0 {
+                break;
+            }
+        }
+        let start = i.min(b.len().saturating_sub(width as usize));
+        let _ = w.write_str(ascii_str(&b[start..]));
+    }
+    pub fn put_dec(w: &mut dyn Sink, v: u32) {
+        put_num(w, v, 0, b'0', 10);
+    }
+    pub fn put_0(w: &mut dyn Sink, v: u32, width: u8) {
+        put_num(w, v, width, b'0', 10);
+    }
 }
 
 const W: usize = 160;
@@ -1207,6 +1244,11 @@ impl ui::list::ListSource for Menu {
     }
 }
 
+pub(crate) const APPS: &[(&str, Option<&str>)] = &[
+    ("SETTINGS", None), ("CHAN MGR", None), ("SEARCH/QT SCAN", None), ("SPECTRUM", None), ("BAND SWEEP", None),
+    ("FOX HUNT", None), ("RPT FINDER", None), ("TEXT", None), ("FM", None),
+];
+
 fn test_menus() {
     println!("Menus: firmware list code over the real logo");
     let logo = std::fs::read(std::env::args().nth(2).unwrap()).unwrap();
@@ -1215,10 +1257,6 @@ fn test_menus() {
         ("ALL", Some("*")), ("WEATHER", None), ("POLICE FIRE EMS", None), ("FED & GOV", None), ("UTILITIES", None),
         ("RAILROAD", None), ("AIR TRAFFIC", None), ("REPEATERS", None), ("FRS", None), ("GMRS", None), ("MURS", None),
         ("FRS GMRS MURS", None), ("CUSTOM RANGE", None),
-    ];
-    const APPS: &[(&str, Option<&str>)] = &[
-        ("SETTINGS", None), ("CHAN MGR", None), ("SEARCH/QT SCAN", None), ("SPECTRUM", None), ("BAND SWEEP", None),
-        ("FOX HUNT", None), ("RPT FINDER", None), ("TEXT", None), ("FM", None),
     ];
     const RADIO: &[(&str, Option<&str>)] = &[
         ("SQL", Some("3")), ("STEP", Some("25.00")), ("TOT", Some("60S")), ("TDR", Some("OFF")), ("SAVE", Some("ON")),
@@ -2646,6 +2684,11 @@ fn test_font() {
 
 fn main() {
     ui::theme::reset();
+    if std::env::args().nth(1).as_deref() == Some("--rolemap") {
+        let a: Vec<String> = std::env::args().collect();
+        screens::write_role_maps(&a[2], &a[3]);
+        return;
+    }
     test_font();
     test_txlab();
     test_repeater();

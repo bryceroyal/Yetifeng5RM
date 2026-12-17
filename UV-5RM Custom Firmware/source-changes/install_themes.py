@@ -3,7 +3,7 @@
     python3 source-changes/install_themes.py /dev/ttyUSB0            # all of themes/
     python3 source-changes/install_themes.py /dev/ttyUSB0 themes/05-light.txt ...
     python3 source-changes/install_themes.py --check                 # validate only
-    python3 source-changes/install_themes.py --preview DIR           # PNG mock-ups
+    python3 source-changes/install_themes.py --preview DIR           # PNG previews
 
 Each theme is a text file (see themes/README.md): its name, then one colour per
 role. The radio keeps them all and SETTINGS > DISP > THEME picks one. With the
@@ -110,42 +110,21 @@ def pack(themes):
 
 
 def preview(themes, out_dir):
-    """A rough mock-up per theme: a menu over a plain backdrop, and the main screen's colours."""
+    """Each theme on the main screen while transmitting and on the menu, drawn
+    from the firmware's own screen code (see theme_screens.py)."""
     from PIL import Image, ImageDraw
+    sys.path.insert(0, HERE)
+    import theme_screens
+    maps = theme_screens.load()
+    theme_screens.check(maps)
     os.makedirs(out_dir, exist_ok=True)
     sheet = Image.new("RGB", (len(themes) * 170 + 10, 300), (40, 40, 40))
-    for k, (name, c) in enumerate(themes):
-        r = dict(zip(ROLES, map(rgb, c)))
-        im = Image.new("RGB", (160, 128), r["background"])
-        d = ImageDraw.Draw(im)
-        for y in range(16, 128):  # backdrop: a gradient standing in for the logo
-            t = (y - 16) / 112 * 0.8
-            d.line([(0, y), (159, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(r["background"], r["backdrop"])))
-        d.rectangle([0, 0, 159, 13], fill=r["title_bg"])
-        d.text((4, 2), "SETTINGS", fill=r["title_text"])
-        for i, row in enumerate(["CURRENT CHANNEL", "ALL CHANNELS", "AUDIO", "DISP", "KEYS"]):
-            y = 16 + i * 14
-            if i == 1:
-                d.rectangle([0, y, 159, y + 13], fill=r["select_bg"])
-            d.text((4, y + 2), row, fill=r["select_text"] if i == 1 else r["list_text"])
-        main = Image.new("RGB", (160, 128), r["background"])
-        d = ImageDraw.Draw(main)
-        d.text((4, 2), "12:34", fill=r["text"])
-        for i in range(4):
-            d.rectangle([120 + i * 8, 3, 125 + i * 8, 10], fill=r["green"])
-        d.text((70, 2), "7.9V", fill=r["gray"])
-        d.line([(0, 13), (159, 13)], fill=r["line"])
-        d.rectangle([0, 16, 159, 62], fill=r["select_bg"])
-        d.text((4, 18), "A  VFO", fill=r["select_text"])
-        d.text((4, 34), "146.520 00", fill=r["select_text"])
-        d.text((4, 70), "B  CH 001", fill=r["dim"])
-        d.text((4, 86), "162.550 00", fill=r["second"])
-        for i, col in enumerate(c[len(ROLES):]):
-            d.rectangle([4 + i * 9, 112, 10 + i * 9, 120], fill=rgb(col))
-        d.text((128, 112), "TX", fill=r["alert"])
+    for k, (name, cols) in enumerate(themes):
         x = 10 + k * 170
-        sheet.paste(im, (x, 24))
-        sheet.paste(main, (x, 160))
+        for y, screen in ((24, "menu"), (160, "main")):
+            im = Image.new("RGB", (160, 128))
+            im.putdata([rgb(v) for v in theme_screens.render(maps, screen, cols)])
+            sheet.paste(im, (x, y))
         ImageDraw.Draw(sheet).text((x, 6), name, fill=(230, 230, 230))
     path = os.path.join(out_dir, "themes_preview.png")
     sheet.save(path)

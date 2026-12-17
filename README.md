@@ -223,7 +223,7 @@ starting with `#` are comments. The files are installed in name order, up to 50:
 
 ```
 py source-changes\install_themes.py --check                 checks the files
-py source-changes\install_themes.py --preview previews       draws rough mock-ups
+py source-changes\install_themes.py --preview previews       draws each theme on the real screens
 py source-changes\install_themes.py COM3                    installs them all
 ```
 
@@ -329,7 +329,15 @@ routines in place of the library's faster but much larger ones.
 rebuilds `UV-5RM_Channels.html` from `channels_template.html` and the defaults in
 `channels_builtin.csv`, taking its tone lists from the firmware and its themes and theme rules from
 `themes/` and `install_themes.py`. Adding `--test` also writes `channels_test.html`, which runs the
-page's tests against a simulated radio when opened in Chrome. `source-changes/simulator` runs
+page's tests against a simulated radio when opened in Chrome.
+
+The theme previews, in the page and from `install_themes.py --preview`, are the radio's own main
+screen (transmitting) and menu: the simulator runs the firmware's screen code and records which
+theme colour each pixel is drawn in, kept in `source-changes/theme_screens.json`. After changing
+the main screen, the menus, the fonts or the logo, run `py source-changes\theme_screens.py make`
+(it needs Rust); building the page or a preview stops with a reminder until you do.
+
+`source-changes/simulator` runs
 the apps against a simulated radio, with no hardware needed:
 
 ```

@@ -62,8 +62,14 @@ theme_format = {"roles": th.ROLES, "defaults": {k: v for k, v in th.DEFAULTS.ite
                 "addr": th.THEMES_ADDR, "sector": th.SECTOR, "magic": list(th.MAGIC), "header_bytes": th.HEADER_BYTES,
                 "name_bytes": th.NAME_BYTES, "entry_bytes": th.ENTRY_BYTES, "max_themes": th.MAX_THEMES}
 
+# The preview screens, drawn from the firmware's own code; fails if a screen's code changed since.
+import theme_screens
+screens = theme_screens.load()
+theme_screens.check(screens)
+screens_embed = {k: screens[k] for k in ("w", "h", "lit", "main", "menu")}
+
 page = open(os.path.join(here, "channels_template.html"), encoding="utf-8").read()
-for key, val in (("__THEME_FILES__", embed(theme_files)), ("__THEME_FORMAT__", embed(theme_format)), ("__CSV__", embed(csv_text)), ("__DCS__", embed(dcs)), ("__CTCSS__", embed(ctcss)), ("__QUICK__", embed(quick))):
+for key, val in (("__THEME_SCREENS__", embed(screens_embed)), ("__THEME_FILES__", embed(theme_files)), ("__THEME_FORMAT__", embed(theme_format)), ("__CSV__", embed(csv_text)), ("__DCS__", embed(dcs)), ("__CTCSS__", embed(ctcss)), ("__QUICK__", embed(quick))):
     assert key in page, key
     page = page.replace(key, val)
 out = os.path.join(out_dir, "UV-5RM_Channels.html")
@@ -94,9 +100,14 @@ if test:
         rows.append(f)
     buf = io.StringIO(); csv.writer(buf, lineterminator="\r\n").writerows(rows)
     packed = th.pack([th.load(os.path.join(th.THEMES_DIR, f)) for f, _ in theme_files])
+    # Checksums of each built-in theme's preview screens as theme_screens.py draws them.
+    screens_py = [[sum((i * 31 + 1) * v for i, v in enumerate(theme_screens.render(screens, name, cols))) % 2**32
+                   for name in ("main", "menu")]
+                  for _, cols in (th.load(os.path.join(th.THEMES_DIR, f)) for f, _ in theme_files)]
     tests = open(os.path.join(here, "channels_tests.js"), encoding="utf-8").read()
     inject = ("<script>const TEST_CSV = " + embed(buf.getvalue()) + ";\n"
-              + "const THEMES_PACKED_B64 = " + embed(base64.b64encode(packed).decode()) + ";\n" + tests + "</script>\n</body>")
+              + "const THEMES_PACKED_B64 = " + embed(base64.b64encode(packed).decode()) + ";\n"
+              + "const SCREENS_PY = " + embed(screens_py) + ";\n" + tests + "</script>\n</body>")
     test_out = os.path.join(here, "channels_test.html")
     with open(test_out, "w", encoding="utf-8", newline="\n") as f:
         f.write(page.replace("</body>", '<pre id="testout"></pre>\n' + inject))

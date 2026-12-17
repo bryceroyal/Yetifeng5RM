@@ -412,6 +412,13 @@ class FakeRadio {
     closeDlgs(); showStart();
     const packedPy = Uint8Array.from(atob(THEMES_PACKED_B64), c => c.charCodeAt(0));
     out.themes_pack_matches_installer = sameBytes(packThemes(builtinThemes()), packedPy);
+    const sums = [];
+    for (const t of builtinThemes()) {
+      const row = [];
+      for (const name of ["main", "menu"]) { const px = await renderScreen(name, t); let h = 0; px.forEach((v, i) => { h = (h + (i * 31 + 1) * v) % 4294967296; }); row.push(h); }
+      sums.push(row);
+    }
+    out.themes_preview_matches_installer = JSON.stringify(sums) === JSON.stringify(SCREENS_PY);
     out.themes_text_round_trip = builtinThemes().every(t => { const u = parseTheme(themeText(t), "x"); return u.name === t.name && TH.roles.every(k => u.c[k] === t.c[k]) && u.meter.join() === t.meter.join(); });
     out.themes_colour_snaps = hex4(parseColour("#FF9966")) + "/" + hex6(parseColour("FD00"));
     themes = []; $("startThemes").click();

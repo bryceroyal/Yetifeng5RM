@@ -252,7 +252,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 <dialog id="themesDlg" aria-labelledby="themesTitle">
   <button id="thX" class="dlgX" aria-label="Close without writing" title="Close without writing (Esc)">✕</button>
   <h2 id="themesTitle">Colour themes</h2>
-  <p class="muted" style="margin:0 0 10px">The radio keeps up to 50 themes. Pick one on the radio in <b>SETTINGS</b> → <b>DISP</b> → <b>THEME</b>. The radio's screen has fewer shades than yours, so every colour here is shown as the radio will draw it: a picked colour snaps to the nearest one the radio has. The previews are rough mock-ups.</p>
+  <p class="muted" style="margin:0 0 10px">The radio keeps up to 50 themes. Pick one on the radio in <b>SETTINGS</b> → <b>DISP</b> → <b>THEME</b>. The radio's screen has fewer shades than yours, so every colour here is shown as the radio will draw it: a picked colour snaps to the nearest one the radio has. The previews are the radio's own menu and main screen (transmitting on A), drawn pixel for pixel as the radio draws them.</p>
   <div class="thLayout">
     <div>
       <select id="thList" size="12" aria-label="Themes"></select>
@@ -268,7 +268,7 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
     <div class="roles" id="thRoles"></div>
     <div class="previews">
       <canvas id="thMenu" width="160" height="128" aria-label="Menu preview"></canvas>
-      <canvas id="thMain" width="160" height="128" aria-label="Main screen preview"></canvas>
+      <canvas id="thMain" width="160" height="128" aria-label="Main screen preview, transmitting"></canvas>
     </div>
   </div>
   <p id="themesInfo" class="muted" style="margin:6px 0 0"></p>
@@ -1549,37 +1549,46 @@ function fillRoles() {
   drawThemePreview();
 }
 
-function drawThemePreview() {
+// The two preview screens as the firmware draws them (theme_screens.json): each
+// pixel is a theme role, a fixed colour, or the logo backdrop at a brightness.
+const SCREENS = __THEME_SCREENS__;
+let screenCodes = null;
+async function loadScreens() {
+  if (screenCodes) return screenCodes;
+  const out = {};
+  for (const name of ["main", "menu"]) {
+    const z = Uint8Array.from(atob(SCREENS[name]), ch => ch.charCodeAt(0));
+    const stream = new Blob([z]).stream().pipeThrough(new DecompressionStream("deflate"));
+    out[name] = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return (screenCodes = out);
+}
+// backdrop.rs's dim(): from the background towards the backdrop tint by y*11/1024, per RGB565 channel.
+function backdropMix(a, b, y) {
+  let out = 0;
+  for (const [shift, mask] of [[11, 31], [5, 63], [0, 31]]) {
+    const x = (a >> shift) & mask, z = (b >> shift) & mask;
+    out |= ((x + Math.trunc((z - x) * y * 11 / 1024)) & mask) << shift;
+  }
+  return out;
+}
+// Screen `name` drawn with theme `t`, as RGB565 pixels.
+async function renderScreen(name, t) {
+  const codes = (await loadScreens())[name];
+  const cols = TH.roles.map(k => t.c[k]).concat(t.meter), lit = SCREENS.lit.map(h => parseInt(h, 16));
+  const px = new Uint16Array(codes.length);
+  codes.forEach((v, i) => { px[i] = v >= 100 ? backdropMix(t.c.background, t.c.backdrop, v - 100) : v >= 30 ? lit[v - 30] : cols[v]; });
+  return px;
+}
+async function drawThemePreview() {
   const t = thCur(); if (!t) return;
-  const C = k => hex6(t.c[k]);
-  const text = (g, s, x, y, col) => { g.fillStyle = col; g.fillText(s, x, y); };
-  // Menu over the logo (a plain gradient stands in for it).
-  let g = $("thMenu").getContext("2d");
-  g.font = "10px Consolas, 'Courier New', monospace"; g.textBaseline = "top";
-  for (let y = 0; y < 128; y++) { g.fillStyle = hex6(blend565(t.c.background, t.c.backdrop, Math.max(0, (y - 14) / 114) * 0.8)); g.fillRect(0, y, 160, 1); }
-  g.fillStyle = C("title_bg"); g.fillRect(0, 0, 160, 13);
-  text(g, "SETTINGS", 56, 2, C("title_text"));
-  ["CURRENT CHANNEL", "ALL CHANNELS", "AUDIO", "DISP", "KEYS", "ANI", "SYSTEM"].forEach((row, i) => {
-    const y = 15 + i * 16;
-    if (i === 3) { g.fillStyle = C("select_bg"); g.fillRect(0, y, 160, 15); }
-    text(g, row, 4, y + 3, i === 3 ? C("select_text") : C("list_text"));
-  });
-  // Main screen.
-  g = $("thMain").getContext("2d");
-  g.font = "10px Consolas, 'Courier New', monospace"; g.textBaseline = "top";
-  g.fillStyle = C("background"); g.fillRect(0, 0, 160, 128);
-  text(g, "12:34", 3, 2, C("text")); text(g, "7.9V", 70, 2, C("gray"));
-  for (let i = 0; i < 4; i++) { g.fillStyle = C("green"); g.fillRect(122 + i * 9, 3, 6, 8); }
-  g.fillStyle = C("line"); g.fillRect(0, 13, 160, 1);
-  g.fillStyle = C("select_bg"); g.fillRect(0, 16, 160, 46);
-  text(g, "A  VFO      RX", 4, 19, C("select_text"));
-  g.font = "bold 16px Consolas, 'Courier New', monospace"; text(g, "146.52000", 4, 36, C("select_text"));
-  g.font = "10px Consolas, 'Courier New', monospace";
-  text(g, "B  CH 001", 4, 67, C("dim"));
-  g.font = "bold 16px Consolas, 'Courier New', monospace"; text(g, "162.55000", 4, 80, C("second"));
-  g.font = "10px Consolas, 'Courier New', monospace";
-  t.meter.forEach((m, i) => { g.fillStyle = hex6(i < 9 ? m : t.c.line); g.fillRect(3 + i * 9, 110, 7, 10); });
-  text(g, "TX", 136, 110, C("alert"));
+  for (const [id, name] of [["thMenu", "menu"], ["thMain", "main"]]) {
+    const px = await renderScreen(name, t);
+    if (t !== thCur()) return;                      // another theme was picked meanwhile
+    const g = $(id).getContext("2d"), img = g.createImageData(SCREENS.w, SCREENS.h);
+    px.forEach((c, i) => { const [r, gr, b] = rgbOf(c); img.data.set([r, gr, b, 255], i * 4); });
+    g.putImageData(img, 0, 0);
+  }
 }
 
 function openThemes() {
