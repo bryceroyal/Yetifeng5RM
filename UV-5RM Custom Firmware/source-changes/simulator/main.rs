@@ -1229,8 +1229,11 @@ fn test_menus() {
         let mut cache = ui::list::Cache::new();
         ui::list::draw_list(sim(), title, &mut menu, selected, false, &mut cache);
         shot(name);
-        let red = sim().fb.iter().filter(|&&p| (p >> 11) > 2 && (p >> 5) & 0x3F < 4).count();
-        check(red > 2000, &format!("{name}: skull visible behind the list"));
+        // Backdrop pixels: anything the list doesn't paint itself.
+        use embedded_graphics::pixelcolor::IntoStorage;
+        let own = [0x0000, 0xFFFF, ui::list::TITLE_BG.into_storage(), ui::list::SELECT_BG.into_storage()];
+        let backdrop = sim().fb.iter().filter(|p| !own.contains(p)).count();
+        check(backdrop > 2000, &format!("{name}: logo visible behind the list"));
         // Moving the cursor must repaint only two rows, and match a full draw.
         if selected > 0 {
             sim().paints.fill(0);

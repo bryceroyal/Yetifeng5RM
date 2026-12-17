@@ -125,8 +125,8 @@ const WHITE: u16 = 0xFFFF;
 const GRAY: u16 = 0x8410;
 const GREEN: u16 = 0x07E0;
 const RED: u16 = 0xF800;
-const TITLE_BG: u16 = 0x5800;
-const SELECT_BG: u16 = 0x8000;
+const TITLE_BG: u16 = 0x0200;
+const SELECT_BG: u16 = 0x03EF;
 const YELLOW: u16 = 0xFFE0;
 
 const F5: u8 = 0; // 5x8

@@ -13,8 +13,8 @@ const KEY_DOWN: u8 = 15;
 const BLACK: u16 = 0x0000;
 const WHITE: u16 = 0xFFFF;
 const GRAY: u16 = 0x8410;
-const TITLE_BG: u16 = 0x5800;
-const SELECT_BG: u16 = 0x8000;
+const TITLE_BG: u16 = 0x0200;
+const SELECT_BG: u16 = 0x03EF;
 const YELLOW: u16 = 0xFFE0;
 
 const F5: u8 = 0;

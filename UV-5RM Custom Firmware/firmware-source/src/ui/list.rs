@@ -10,8 +10,8 @@ use super::{TextBuf, SCREEN_H, SCREEN_W};
 
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
-const TITLE_BG: Rgb565 = Rgb565::new(11, 0, 0);
-const SELECT_BG: Rgb565 = Rgb565::new(16, 0, 0);
+pub const TITLE_BG: Rgb565 = Rgb565::new(0, 16, 0); // 0x0200
+pub const SELECT_BG: Rgb565 = Rgb565::new(0, 31, 15); // 0x03EF
 
 const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;

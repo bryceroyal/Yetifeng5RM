@@ -25,7 +25,7 @@ const SEEK_TIMEOUT_100US: u32 = 30_000;
 
 const BLACK: u16 = 0x0000;
 const WHITE: u16 = 0xFFFF;
-const TITLE_BG: u16 = 0x5800;
+const TITLE_BG: u16 = 0x0200;
 
 const F6: u8 = 1; // 6x10
 const F9: u8 = 2; // 9x18

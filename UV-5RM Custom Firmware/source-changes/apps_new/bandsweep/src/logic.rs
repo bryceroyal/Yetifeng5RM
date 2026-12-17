@@ -24,7 +24,7 @@ const GRAY: u16 = 0x8410;
 const GRID: u16 = 0x2124;
 const TRACE: u16 = 0xD000;
 const HOLD: u16 = 0x6000;
-const SELECT_BG: u16 = 0x8000;
+const SELECT_BG: u16 = 0x03EF;
 const YELLOW: u16 = 0xFFE0;
 
 const COLS: usize = 160;

@@ -13,7 +13,7 @@ use embedded_graphics::text::Text;
 
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
-const ACCENT: Rgb565 = Rgb565::new(24, 8, 4);
+const ACCENT: Rgb565 = Rgb565::new(0, 32, 0); // 0x0400
 const STATUS_BG: Rgb565 = Rgb565::BLACK;
 const AMBER: Rgb565 = Rgb565::new(31, 50, 0);
 const ALERT: Rgb565 = Rgb565::new(31, 8, 4);

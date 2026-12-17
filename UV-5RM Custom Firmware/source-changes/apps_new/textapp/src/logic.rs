@@ -127,8 +127,8 @@ const BLACK: u16 = 0x0000;
 const WHITE: u16 = 0xFFFF;
 const GRAY: u16 = 0x8410;
 const GREEN: u16 = 0x07E0;
-const HEADER: u16 = 0x6000;
-const HILITE: u16 = 0xA000;
+const HEADER: u16 = 0x0200;
+const HILITE: u16 = 0x03EF;
 const AMBER: u16 = 0xFD20;
 
 const F5: u8 = 0; // 5x8
