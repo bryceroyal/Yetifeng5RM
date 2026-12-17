@@ -32,6 +32,8 @@ const WHITE: u16 = theme::TEXT;
 const TITLE_BG: u16 = theme::TITLE_BG;
 /// Titles: bright amber on black, the selected row's colours inverted.
 const TITLE_FG: u16 = theme::TITLE_TEXT;
+const SELECT_BG: u16 = theme::SELECT_BG;
+const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 
 const F6: u8 = 1; // 6x10
 const F9: u8 = 2; // 9x18
@@ -698,8 +700,8 @@ fn scroll_top(selected: usize) -> usize {
 
 fn draw_picker_row(api: &Api, index: usize, selected: usize, row_top: i16) {
     let is_sel = index == selected;
-    let bg = if is_sel { WHITE } else { BLACK };
-    let fg = if is_sel { BLACK } else { WHITE };
+    let bg = if is_sel { SELECT_BG } else { BLACK };
+    let fg = if is_sel { SELECT_TEXT } else { WHITE };
     (api.fill_rect)(0, row_top, SCREEN_W as u16, ROW_HEIGHT as u16, bg);
     let text_top = row_top + 2;
 

@@ -405,6 +405,7 @@ pub enum SettingItem {
     Offse,
     Beep,
     AutoLk,
+    Theme,
     Vox,
     VoxLv,
     VoxDly,
@@ -483,7 +484,7 @@ impl SettingsGroup {
                 &[Beep, Vox, VoxLv, VoxDly, Rtone, Tail, Rptrl, Roge]
             }
             #[cfg(feature = "g_disp")]
-            SettingsGroup::Display => &[Abr, AutoLk],
+            SettingsGroup::Display => &[Abr, AutoLk, Theme],
             #[cfg(feature = "g_keys")]
             SettingsGroup::Keys => &[
                 Side1Short, Side1Long, Side2Short, Side2Long, BandShort,
@@ -566,6 +567,8 @@ impl SettingItem {
             Abr => "ABR",
             #[cfg(feature = "g_disp")]
             AutoLk => "AUTOLK",
+            #[cfg(feature = "g_disp")]
+            Theme => "THEME",
 
             #[cfg(feature = "g_keys")]
             Side1Short => "S1-SH",
@@ -1263,6 +1266,8 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         AutoLk => st.settings.key_auto_lock as i32,
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time as i32,
+        #[cfg(feature = "g_disp")]
+        Theme => theme_selected(api) as i32,
 
         #[cfg(feature = "g_keys")]
         Side1Short => st.settings.side1_short as i32,
@@ -1359,6 +1364,11 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         AutoLk => clamp_step(cur, up, 0, 3),
         #[cfg(feature = "g_disp")]
         Abr => clamp_step(cur, up, 0, 4),
+        #[cfg(feature = "g_disp")]
+        Theme => match theme_count(api) as i32 {
+            n if n > 1 => wrap_step(cur, up, 0, n - 1),
+            _ => cur,
+        },
 
         #[cfg(feature = "g_keys")]
         Side1Short | Side1Long | Side2Short | Side2Long | BandShort
@@ -1460,6 +1470,8 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         AutoLk => st.settings.key_auto_lock = v as u8,
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time = v as u8,
+        #[cfg(feature = "g_disp")]
+        Theme => theme_select(api, v as u8),
 
         #[cfg(feature = "g_keys")]
         Side1Short => st.settings.side1_short = v as u8,
@@ -1862,6 +1874,8 @@ fn value_text_for(
                 _ => "OFF",
             },
         ),
+        #[cfg(feature = "g_disp")]
+        Theme => theme_name(api, theme_selected(api), out),
 
         #[cfg(feature = "g_keys")]
         Side1Short | Side1Long | Side2Short | Side2Long | BandShort
@@ -1982,4 +1996,70 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
         }
     }
     loop {}
+}
+
+// Themes: installed in external flash by install_themes.py; the firmware
+// redraws in the new colours as soon as the selection is written.
+
+#[cfg(feature = "g_disp")]
+#[path = "../../theme.rs"]
+mod theme;
+
+/// How many themes are installed: 0 means only the built-in PHOSPHOR.
+#[cfg(feature = "g_disp")]
+fn theme_count(api: &Api) -> u8 {
+    let mut h = [0u8; 5];
+    (api.nor_read)(theme::THEMES_ADDR, h.as_mut_ptr(), 5);
+    if h[..4] == theme::MAGIC && h[4] <= theme::MAX_THEMES {
+        h[4]
+    } else {
+        0
+    }
+}
+
+#[cfg(feature = "g_disp")]
+fn nor_byte(api: &Api, addr: u32) -> u8 {
+    let mut b = 0u8;
+    (api.nor_read)(addr, &mut b, 1);
+    b
+}
+
+#[cfg(feature = "g_disp")]
+fn theme_selected(api: &Api) -> u8 {
+    let used = theme::selection_len(|a| nor_byte(api, a));
+    let sel = if used > 0 { nor_byte(api, theme::SELECTED_ADDR + used - 1) } else { 0 };
+    if sel < theme_count(api) {
+        sel
+    } else {
+        0
+    }
+}
+
+/// Appends the choice to the selection sector, erasing it only when full.
+#[cfg(feature = "g_disp")]
+fn theme_select(api: &Api, i: u8) {
+    if i == theme_selected(api) {
+        return;
+    }
+    let mut at = theme::selection_len(|a| nor_byte(api, a));
+    if at >= theme::SELECTED_BYTES {
+        (api.nor_erase_sector)(theme::SELECTED_ADDR);
+        at = 0;
+    }
+    (api.nor_write)(theme::SELECTED_ADDR + at, &i, 1);
+}
+
+#[cfg(feature = "g_disp")]
+fn theme_name(api: &Api, i: u8, out: &mut [u8; 18]) -> usize {
+    if theme_count(api) == 0 {
+        return write_str(out, "PHOSPHOR");
+    }
+    let mut name = [0u8; theme::NAME_BYTES];
+    (api.nor_read)(theme::entry_addr(i), name.as_mut_ptr(), name.len() as u32);
+    let mut n = name.len();
+    while n > 0 && name[n - 1] == b' ' {
+        n -= 1;
+    }
+    out[..n].copy_from_slice(&name[..n]);
+    n
 }

@@ -21,6 +21,7 @@ const TITLE_BG: u16 = theme::TITLE_BG;
 /// Titles: bright amber on black, the selected row's colours inverted.
 const TITLE_FG: u16 = theme::TITLE_TEXT;
 const SELECT_BG: u16 = theme::SELECT_BG;
+const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 const YELLOW: u16 = theme::BRIGHT;
 
 const F5: u8 = 0;
@@ -633,7 +634,7 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
     a.u(api, c.offset_khz.unsigned_abs());
     a.ch(b'K');
     let sel = bg == SELECT_BG;
-    line(api, y, 12, a.as_slice(), if sel { BLACK } else { WHITE }, bg, F6);
+    line(api, y, 12, a.as_slice(), if sel { SELECT_TEXT } else { WHITE }, bg, F6);
 
     let mut b = Buf::new();
     b.s(b"SEEN ");
@@ -662,7 +663,7 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
         b.s(b" BUSY");
     }
     let fg = if sel {
-        BLACK
+        SELECT_TEXT
     } else if c.idle > 0 {
         YELLOW
     } else {

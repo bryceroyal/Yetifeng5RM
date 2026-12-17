@@ -136,6 +136,7 @@ const DIVIDER: u16 = theme::LINE;
 /// Titles: bright amber on black, the selected row's colours inverted.
 const TITLE_FG: u16 = theme::TITLE_TEXT;
 const HILITE: u16 = theme::SELECT_BG;
+const HILITE_TEXT: u16 = theme::SELECT_TEXT;
 const AMBER: u16 = theme::BRIGHT;
 
 const F5: u8 = 0; // 5x8
@@ -1357,7 +1358,7 @@ fn draw_list(api: &Api, s: &State) {
         let y = KEYS_Y + i as i16 * LIST_ROW;
         let bg = if i == s.pick { HILITE } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, LIST_ROW as u16, bg);
-        text(api, 2, y, l.as_slice(), if bg == HILITE { BLACK } else { WHITE }, bg, F5);
+        text(api, 2, y, l.as_slice(), if bg == HILITE { HILITE_TEXT } else { WHITE }, bg, F5);
     }
 }
 
@@ -1380,7 +1381,7 @@ fn draw_comp(api: &Api, s: &State) {
     let at = |i: usize| (2 + (i % COLS) as i16 * 6, COMP_Y + 2 + (i / COLS) as i16 * 10);
     if s.tap_key != NO_KEY && n > 0 {
         let (x, y) = at(n - 1);
-        text(api, x, y, &s.comp[n - 1..n], BLACK, HILITE, F6);
+        text(api, x, y, &s.comp[n - 1..n], HILITE_TEXT, HILITE, F6);
     }
     if n < MAX_LEN {
         let (x, y) = at(n);

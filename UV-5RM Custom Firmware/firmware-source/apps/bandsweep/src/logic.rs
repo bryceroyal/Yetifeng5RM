@@ -29,6 +29,7 @@ const GRID: u16 = theme::LINE;
 const TRACE: u16 = theme::BRIGHT;
 const HOLD: u16 = theme::DIM;
 const SELECT_BG: u16 = theme::SELECT_BG;
+const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 const YELLOW: u16 = theme::BRIGHT;
 
 const COLS: usize = 160;
@@ -789,7 +790,7 @@ fn draw_list(api: &Api, st: &mut State) {
         b.s(b"DBM X");
         b.u(api, h.count as u32);
         (api.fill_rect)(0, y, COLS as u16, ROW_H as u16, bg);
-        text(api, 1, y, b.as_slice(), if bg == SELECT_BG { BLACK } else { WHITE }, bg, F5);
+        text(api, 1, y, b.as_slice(), if bg == SELECT_BG { SELECT_TEXT } else { WHITE }, bg, F5);
     }
 }
 
