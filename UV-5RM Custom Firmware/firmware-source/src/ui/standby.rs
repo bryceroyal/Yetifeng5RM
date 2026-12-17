@@ -912,14 +912,14 @@ const S_METER_BAR_X: i32 =
     SCREEN_W - RIGHT_MARGIN - S_METER_SEGS as i32 * SEG_PITCH + 1;
 const MIC_BAR_X: i32 = MARGIN + 22;
 
-fn draw_seg<D>(lcd: &mut D, x: i32, base_y: i32, i: u8, fixed: Option<Rgb565>)
+/// Segment `i` of a `total`-segment bar, coloured from the theme's meter
+/// ramp (13 colours) stretched over the bar's length.
+fn draw_seg<D>(lcd: &mut D, x: i32, base_y: i32, i: u8, total: u8)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let h = (i as i32 + 1).min(SEG_MAX_H);
-    let color = fixed.unwrap_or_else(|| {
-        theme::meter(i as usize)
-    });
+    let color = theme::meter(i as usize * 13 / total as usize);
     fill(
         lcd,
         x + i as i32 * SEG_PITCH,
@@ -936,13 +936,12 @@ fn draw_bar<D>(
     base_y: i32,
     level: u8,
     total: u8,
-    fixed: Option<Rgb565>,
 ) where
     D: DrawTarget<Color = Rgb565>,
 {
     for i in 0..total {
         if i < level {
-            draw_seg(lcd, x, base_y, i, fixed);
+            draw_seg(lcd, x, base_y, i, total);
         } else {
             let h = (i as i32 + 1).min(SEG_MAX_H);
             fill(
@@ -1057,7 +1056,6 @@ fn draw_meter<D>(
                 base_y,
                 state.level,
                 MIC_BAR_SEGS,
-                Some(ALERT()),
             );
         }
         return;
@@ -1110,12 +1108,11 @@ fn draw_meter<D>(
                 base_y,
                 state.level,
                 S_METER_SEGS,
-                None,
             );
         } else {
-            draw_bar(lcd, S_METER_BAR_X, base_y, 0, S_METER_SEGS, None);
+            draw_bar(lcd, S_METER_BAR_X, base_y, 0, S_METER_SEGS);
             if state.level > 0 {
-                draw_seg(lcd, S_METER_BAR_X, base_y, state.level - 1, None);
+                draw_seg(lcd, S_METER_BAR_X, base_y, state.level - 1, S_METER_SEGS);
             }
         }
     }
