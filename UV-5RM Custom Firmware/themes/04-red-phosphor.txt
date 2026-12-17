@@ -1,0 +1,17 @@
+# Red, for keeping night vision: everything in dim reds.
+name        RED PHOSPHOR
+background  000000
+text        B81C00
+bright      FF3010
+dim         701000
+line        300600
+list_text   981600
+second      8A1400
+alert       FF8060
+red         FF8060
+green       D82808
+gray        7A2A1A
+backdrop    3A0A00
+meter_low   400A00
+meter_high  FF3010
+meter_top   FF9070

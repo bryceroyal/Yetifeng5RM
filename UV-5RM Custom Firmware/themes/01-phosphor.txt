@@ -1,0 +1,20 @@
+# Mixed phosphor: amber text, green for what's good (battery, signal, titles),
+# red only for transmit and warnings.
+name        PHOSPHOR
+background  000000
+text        CC6C00   # amber
+bright      FFA000   # bright amber: highlights, selected row
+dim         2E9A3A   # green: hints and secondary text
+line        0E3A12   # dark green rules
+list_text   A85800
+second      B06000
+alert       FF3020   # red: TX, warnings
+red         FF1A10
+green       40F050   # battery
+gray        5E9A66   # battery voltage
+title_bg    000000
+title_text  50E060   # green titles
+backdrop    1E5A22
+meter_low   0F4A16   # signal: dark green up to bright green, then amber
+meter_high  40F050
+meter_top   FFA000

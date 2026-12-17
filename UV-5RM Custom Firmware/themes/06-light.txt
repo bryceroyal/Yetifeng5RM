@@ -1,0 +1,21 @@
+# Dark text on paper white, for bright daylight.
+name        LIGHT
+background  F4F1EA
+text        202020
+bright      0050B0
+dim         6A6A6A
+line        C8C4BA
+list_text   303030
+second      505050
+alert       C01818
+red         D00000
+green       108A30
+gray        707070
+select_bg   0050B0
+select_text FFFFFF
+title_bg    202020
+title_text  F4F1EA
+backdrop    D2CCBE
+meter_low   A8C8E8
+meter_high  0050B0
+meter_top   108A30

@@ -1,0 +1,21 @@
+# Starship-console style: orange, gold and lavender bars on black.
+name        LCARS
+background  000000
+text        FF9966
+bright      FFCC66
+dim         9999CC
+line        4A3A5A
+list_text   FF9966
+second      CC99CC
+alert       FF3333
+red         CC4444
+green       99CCFF
+gray        9999AA
+select_bg   FFCC66
+select_text 000000
+title_bg    FF9900
+title_text  000000
+backdrop    3A2A4A
+meter_low   6666AA
+meter_high  FF9900
+meter_top   CC6666

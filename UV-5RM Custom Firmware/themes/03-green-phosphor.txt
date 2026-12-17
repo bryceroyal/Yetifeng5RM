@@ -1,0 +1,17 @@
+# Green phosphor (P1), like an early monochrome terminal.
+name        GREEN PHOSPHOR
+background  000000
+text        2EC02E
+bright      66FF66
+dim         1E7A1E
+line        0C330C
+list_text   26A626
+second      229622
+alert       FFB020   # amber, so warnings stand out
+red         FF3B2B
+green       66FF66
+gray        5E8A5E
+backdrop    124A12
+meter_low   0F420F
+meter_high  66FF66
+meter_top   D8FFD8
