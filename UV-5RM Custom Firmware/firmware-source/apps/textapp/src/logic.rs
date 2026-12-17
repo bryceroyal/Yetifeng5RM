@@ -123,16 +123,20 @@ const KEY_AB: u8 = 17;
 const KEY_BAND: u8 = 18;
 const NO_KEY: u8 = 0xFF;
 
-const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xCB60;
-const GRAY: u16 = 0x8A40;
-const GREEN: u16 = 0xFD00;
-const HEADER: u16 = 0x0000;
-const DIVIDER: u16 = 0x38E0;
+/// The colour scheme, shared with the firmware and the other apps.
+#[path = "../../../theme.rs"]
+mod theme;
+
+const BLACK: u16 = theme::BLACK;
+const WHITE: u16 = theme::TEXT;
+const GRAY: u16 = theme::DIM;
+const GREEN: u16 = theme::BRIGHT;
+const HEADER: u16 = theme::TITLE_BG;
+const DIVIDER: u16 = theme::LINE;
 /// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = 0xFD00;
-const HILITE: u16 = 0xFD00;
-const AMBER: u16 = 0xFD00;
+const TITLE_FG: u16 = theme::TITLE_TEXT;
+const HILITE: u16 = theme::SELECT_BG;
+const AMBER: u16 = theme::BRIGHT;
 
 const F5: u8 = 0; // 5x8
 const F6: u8 = 1; // 6x10
