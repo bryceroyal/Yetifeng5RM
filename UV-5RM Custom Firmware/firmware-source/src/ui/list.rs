@@ -9,9 +9,11 @@ use super::backdrop::{backdrop_line, draw_backdrop};
 use super::{TextBuf, SCREEN_H, SCREEN_W};
 
 const BG: Rgb565 = Rgb565::BLACK;
-const FG: Rgb565 = Rgb565::WHITE;
-pub const TITLE_BG: Rgb565 = Rgb565::new(0, 16, 0); // 0x0200
-pub const SELECT_BG: Rgb565 = Rgb565::new(0, 31, 15); // 0x03EF
+/// Unselected rows: dimmer than the main screen's text.
+const FG: Rgb565 = Rgb565::new(20, 21, 0); // 0xA2A0
+/// Title: the selected row's colours inverted.
+pub const TITLE_BG: Rgb565 = Rgb565::BLACK;
+pub const SELECT_BG: Rgb565 = Rgb565::new(31, 40, 0); // 0xFD00, black text
 
 const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;
@@ -305,6 +307,7 @@ fn draw_row<D>(
                 cursor,
                 is_selected && show_arrows,
                 row_top,
+                if is_selected { BG } else { FG },
             );
         }
         let area = Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, 1));
@@ -320,8 +323,8 @@ fn draw_row_content(
     cursor: Option<usize>,
     arrows: bool,
     row_top: i32,
+    fg: Rgb565,
 ) {
-    let fg = FG;
     let baseline = row_top + FONT_6X10.baseline as i32 + 2;
     let label_is_empty = label.is_empty();
 
@@ -365,7 +368,7 @@ where
     Text::new(
         text,
         Point::new(x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, FG),
+        MonoTextStyle::new(&FONT_6X10, SELECT_BG),
     )
     .draw(lcd)
     .ok();

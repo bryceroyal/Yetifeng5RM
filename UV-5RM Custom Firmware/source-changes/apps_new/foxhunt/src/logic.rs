@@ -11,14 +11,16 @@ const KEY_MENU: u8 = 12;
 const KEY_EXIT: u8 = 13;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GRID: u16 = 0x2124;
-const TITLE_BG: u16 = 0x0200;
-const BAR: u16 = 0xF800;
-const PEAK: u16 = 0xFFFF;
-const YELLOW: u16 = 0xFFE0;
-const GREEN: u16 = 0x07E0;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GRID: u16 = 0x38E0;
+const TITLE_BG: u16 = 0x0000;
+/// Titles: bright amber on black, the selected row's colours inverted.
+const TITLE_FG: u16 = 0xFD00;
+const BAR: u16 = 0xCB60;
+const PEAK: u16 = 0xFD00;
+const YELLOW: u16 = 0xFD00;
+const GREEN: u16 = 0xFD00;
 const RED: u16 = 0xF800;
 
 const F5: u8 = 0;
@@ -648,11 +650,11 @@ fn draw(api: &Api) -> AppResult {
     if st.full {
         (api.fill_rect)(0, 0, SCREEN_W, SCREEN_H, BLACK);
         (api.fill_rect)(0, 0, SCREEN_W, 14, TITLE_BG);
-        text(api, 4, 2, b"FOX HUNT", WHITE, TITLE_BG, F6);
+        text(api, 4, 2, b"FOX HUNT", TITLE_FG, TITLE_BG, F6);
         let mut f = Buf::new();
         f.freq(api, st.hz);
         let x = SCREEN_W as i16 - f.as_slice().len() as i16 * 6 - 2;
-        text(api, x, 2, f.as_slice(), WHITE, TITLE_BG, F6);
+        text(api, x, 2, f.as_slice(), TITLE_FG, TITLE_BG, F6);
         st.full = false;
     }
 

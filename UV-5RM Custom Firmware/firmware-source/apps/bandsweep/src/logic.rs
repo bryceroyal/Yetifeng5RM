@@ -19,13 +19,13 @@ const KEY_SIDE1: u8 = 19;
 const F5: u8 = 0;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GRID: u16 = 0x2124;
-const TRACE: u16 = 0xD000;
-const HOLD: u16 = 0x6000;
-const SELECT_BG: u16 = 0x03EF;
-const YELLOW: u16 = 0xFFE0;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GRID: u16 = 0x38E0;
+const TRACE: u16 = 0xFD00;
+const HOLD: u16 = 0x8A40;
+const SELECT_BG: u16 = 0xFD00;
+const YELLOW: u16 = 0xFD00;
 
 const COLS: usize = 160;
 const SCREEN_H: u16 = 128;
@@ -785,7 +785,7 @@ fn draw_list(api: &Api, st: &mut State) {
         b.s(b"DBM X");
         b.u(api, h.count as u32);
         (api.fill_rect)(0, y, COLS as u16, ROW_H as u16, bg);
-        text(api, 1, y, b.as_slice(), WHITE, bg, F5);
+        text(api, 1, y, b.as_slice(), if bg == SELECT_BG { BLACK } else { WHITE }, bg, F5);
     }
 }
 

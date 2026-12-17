@@ -9,9 +9,9 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::Text;
 
-const FG: Rgb565 = Rgb565::WHITE;
-const DIM: Rgb565 = Rgb565::new(13, 26, 13);
-const ACTIVE: Rgb565 = Rgb565::new(31, 50, 0);
+const FG: Rgb565 = Rgb565::new(25, 27, 0);
+const DIM: Rgb565 = Rgb565::new(17, 18, 0);
+const ACTIVE: Rgb565 = Rgb565::new(31, 40, 0);
 const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
 
 /// Rows: ALL, each band made on the PC, then CUSTOM RANGE.

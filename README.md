@@ -23,7 +23,7 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
-| **Look and feel** | Skull start-up logo with snow falling over it, black and red menus, a custom start-up tune and a lower key beep |
+| **Look and feel** | Skull start-up logo with snow falling over it, an amber-phosphor colour scheme (amber text on black, the selected side and menu row inverted, a dark green logo behind menus), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying other schemes on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 

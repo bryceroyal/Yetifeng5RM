@@ -72,7 +72,7 @@ pub mod ui {
         }
     }
 
-    #[path = "../../backdrop.rs"]
+    #[path = "../../../firmware-source/src/ui/backdrop.rs"]
     pub mod backdrop;
     #[path = "../../../firmware-source/src/ui/list.rs"]
     pub mod list;

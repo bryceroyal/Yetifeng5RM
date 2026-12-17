@@ -8,14 +8,15 @@ use super::SCREEN_W;
 
 const LINE_BYTES: usize = SCREEN_W as usize * 2;
 
-/// Half brightness, so white menu text stays readable over the brightest red.
+/// The logo as dark green phosphor: its brightness, at most about 40% green,
+/// so amber menu text stays readable over it.
 /// An erased logo reads back white, which would hide that text: treat it as black.
 fn dim(raw: u16) -> u16 {
     if raw == 0xFFFF {
-        0
-    } else {
-        (raw >> 1) & 0x7BEF
+        return 0;
     }
+    let y = (raw >> 11) + ((raw >> 6) & 0x1F) + (raw & 0x1F); // 0..93
+    (y >> 4) << 11 | (y >> 2) << 5 | (y >> 4)
 }
 
 /// Repaint part of a menu with the skull, one line at a time: the whole logo is

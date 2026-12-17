@@ -10,9 +10,9 @@ const KEY_DOWN: u8 = 15;
 const KEY_AB: u8 = 17;
 
 const BLACK: u16 = 0x0000;
-const WHITE: u16 = 0xFFFF;
-const GRAY: u16 = 0x8410;
-const GREEN: u16 = 0x07E0;
+const WHITE: u16 = 0xCB60;
+const GRAY: u16 = 0x8A40;
+const GREEN: u16 = 0xFD00;
 
 const F6: u8 = 1; // 6x10
 const F9: u8 = 2; // 9x18
