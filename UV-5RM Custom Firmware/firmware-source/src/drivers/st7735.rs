@@ -14,6 +14,9 @@ use embedded_graphics::{
 pub const WIDTH: u16 = 160;
 pub const HEIGHT: u16 = 128;
 
+/// CONTRAST waiting to be sent: 1..=4, or 0 for nothing.
+pub static mut GAMMA_REQ: u8 = 0;
+
 pub struct St7735<'a> {
     gpiob: &'a pac::Gpiob,
     spi2: &'a pac::Spi2,
@@ -73,6 +76,11 @@ impl<'a> St7735<'a> {
         let raw: u16 = RawU16::from(color).into_inner();
         self.spi_write_byte((raw >> 8) as u8);
         self.spi_write_byte(raw as u8);
+    }
+
+    /// GAMSET: one of the panel's four gamma curves, 0..=3.
+    pub fn set_gamma_curve(&self, curve: u8) {
+        self.command(0x26, &[1 << (curve & 3)]);
     }
 
     pub fn init(&self, syst: &mut SYST) {

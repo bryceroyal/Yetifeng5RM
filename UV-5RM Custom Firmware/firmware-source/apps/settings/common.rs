@@ -32,6 +32,12 @@ const MIC_GAIN_AT: usize = 66 - 40;
 /// (the default), so the old boot text can never turn it off.
 #[cfg(feature = "g_audio")]
 const DEEMPH_AT: usize = 67 - 40;
+/// BRIGHT (byte 69, 1..=8) and CONTRAST (byte 70, 1..=4, darkest to
+/// lightest); anything else reads as 8 and 4, the old look.
+#[cfg(feature = "g_disp")]
+const BRIGHT_AT: usize = 69 - 40;
+#[cfg(feature = "g_disp")]
+const CONTRAST_AT: usize = 70 - 40;
 pub const SUBAUDIO_MAX_INDEX: i32 = 259;
 
 // segments
@@ -399,6 +405,8 @@ pub enum SettingItem {
     Mic,
     ChScan,
     Abr,
+    Bright,
+    Contrast,
     BusyLock,
     TxForbid,
     Wn,
@@ -489,7 +497,7 @@ impl SettingsGroup {
                 &[Deemph, Beep, Vox, VoxLv, VoxDly, Rtone, Tail, Rptrl, Roge]
             }
             #[cfg(feature = "g_disp")]
-            SettingsGroup::Display => &[Abr, AutoLk, Theme],
+            SettingsGroup::Display => &[Abr, Bright, Contrast, AutoLk, Theme],
             #[cfg(feature = "g_keys")]
             SettingsGroup::Keys => &[
                 Side1Short, Side1Long, Side2Short, Side2Long, BandShort,
@@ -572,6 +580,8 @@ impl SettingItem {
 
             #[cfg(feature = "g_disp")]
             Abr => "ABR",
+            Bright => "BRIGHT",
+            Contrast => "CONTRAST",
             #[cfg(feature = "g_disp")]
             AutoLk => "AUTOLK",
             #[cfg(feature = "g_disp")]
@@ -1278,6 +1288,16 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time as i32,
         #[cfg(feature = "g_disp")]
+        Bright => match st.settings.boot_text_and_tune[BRIGHT_AT] {
+            v @ 1..=8 => v as i32,
+            _ => 8,
+        },
+        #[cfg(feature = "g_disp")]
+        Contrast => match st.settings.boot_text_and_tune[CONTRAST_AT] {
+            v @ 1..=4 => v as i32,
+            _ => 4,
+        },
+        #[cfg(feature = "g_disp")]
         Theme => theme_selected(api) as i32,
 
         #[cfg(feature = "g_keys")]
@@ -1375,6 +1395,10 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         AutoLk => clamp_step(cur, up, 0, 3),
         #[cfg(feature = "g_disp")]
         Abr => clamp_step(cur, up, 0, 4),
+        #[cfg(feature = "g_disp")]
+        Bright => clamp_step(cur, up, 1, 8),
+        #[cfg(feature = "g_disp")]
+        Contrast => clamp_step(cur, up, 1, 4),
         #[cfg(feature = "g_disp")]
         Theme => match theme_count(api) as i32 {
             n if n > 1 => wrap_step(cur, up, 0, n - 1),
@@ -1483,6 +1507,10 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         AutoLk => st.settings.key_auto_lock = v as u8,
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time = v as u8,
+        #[cfg(feature = "g_disp")]
+        Bright => st.settings.boot_text_and_tune[BRIGHT_AT] = v as u8,
+        #[cfg(feature = "g_disp")]
+        Contrast => st.settings.boot_text_and_tune[CONTRAST_AT] = v as u8,
         #[cfg(feature = "g_disp")]
         Theme => theme_select(api, v as u8),
 
@@ -1887,6 +1915,12 @@ fn value_text_for(
                 _ => "OFF",
             },
         ),
+        #[cfg(feature = "g_disp")]
+        Bright | Contrast => {
+            let mut w = Out::new(out);
+            w.u32(current_value(api, st, item) as u32, 1);
+            w.len
+        }
         #[cfg(feature = "g_disp")]
         Theme => theme_name(api, theme_selected(api), out),
 

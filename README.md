@@ -71,7 +71,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e986fdd9e9d97255
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 bb29bbc44b9c5733
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -190,6 +190,11 @@ channels and everything else stay as they are.
 - **`RX DE-EMPH`** (under `AUDIO`): `ON`, the default, gives smoother received audio with less hiss.
   `OFF` gives brighter, punchier audio for weak or muffled stations. It takes effect when you
   leave `SETTINGS`.
+- **`BRIGHT`** (under `DISPLAY`): backlight brightness, 1 to 8. 8, the default, is full brightness.
+  The light timer still turns it off, and it comes back at the level you chose.
+- **`CONTRAST`** (under `DISPLAY`): 1 to 4, darkest to lightest. 1 to 3 give deeper blacks and warmer
+  colours, closer to an old phosphor screen. 4, the default, is the original look, with the logo
+  clearly visible behind the menus. Both take effect when you leave `SETTINGS`.
 - **Listening while in `SETTINGS`:** received audio keeps playing while you change settings, with a
   short gap when you move between some groups.
 - **`RX SCRAMBLE`:** this only unscrambles received audio, from radios using standard voice-inversion

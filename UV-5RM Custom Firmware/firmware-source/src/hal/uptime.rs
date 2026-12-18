@@ -5,8 +5,9 @@ use crate::hal::clock::SCLK_HZ;
 const TICK_HZ: u32 = 10_000;
 const DIV: u16 = ((SCLK_HZ + TICK_HZ / 2) / TICK_HZ - 1) as u16;
 
+// TMR6: TMR14 dims the backlight (its channel 1 is the only timer on PA4).
 pub fn init() {
-    let tmr = unsafe { &*pac::Tmr14::ptr() };
+    let tmr = unsafe { &*pac::Tmr6::ptr() };
     tmr.ctrl1().write(|w| w.tmren().clear_bit());
     tmr.div().write(|w| unsafe { w.div().bits(DIV) });
     tmr.pr().write(|w| unsafe { w.pr().bits(0xFFFF) });
@@ -16,7 +17,7 @@ pub fn init() {
 
 /// Current tick count, in units of 100us. Wraps every 6.5536s.
 pub fn now() -> u16 {
-    let tmr = unsafe { &*pac::Tmr14::ptr() };
+    let tmr = unsafe { &*pac::Tmr6::ptr() };
     tmr.cval().read().cval().bits()
 }
 

@@ -2,7 +2,7 @@ use super::standby::draw_frequency;
 use super::{clear_strip, TextBuf, SCREEN_H};
 use crate::app;
 use super::{put_0, Sink};
-use embedded_graphics::mono_font::ascii::FONT_6X10;
+use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
@@ -14,9 +14,11 @@ use super::theme::{BRIGHT, DIM, LINE, TEXT};
 // on the main screen.
 const HEADER_Y: i32 = 14;
 const HEADER_H: i32 = 34;
-const FREQ_Y: i32 = 56;
-const FREQ_H: i32 = 22;
-const FREQ_BASE: i32 = 72;
+const FREQ_Y: i32 = 52;
+const FREQ_H: i32 = 28;
+/// The selected side's 12x24 7-segment size, as on the main screen.
+const FREQ_SCALE: i32 = 3;
+const FREQ_BASE: i32 = 54 + 8 * FREQ_SCALE;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Snapshot {
@@ -59,7 +61,7 @@ where
             }
             if prev.freq_hz != snap.freq_hz {
                 clear_strip(lcd, FREQ_Y, FREQ_H);
-                draw_frequency(lcd, snap.freq_hz, FREQ_BASE, BRIGHT(), super::theme::BLACK(), 2);
+                draw_frequency(lcd, snap.freq_hz, FREQ_BASE, BRIGHT(), super::theme::BLACK(), FREQ_SCALE);
             }
         }
     }
@@ -75,7 +77,7 @@ where
     clear_strip(lcd, 0, SCREEN_H);
 
     draw_header(lcd, app);
-    draw_frequency(lcd, app.watching_freq_hz(), FREQ_BASE, BRIGHT(), super::theme::BLACK(), 2);
+    draw_frequency(lcd, app.watching_freq_hz(), FREQ_BASE, BRIGHT(), super::theme::BLACK(), FREQ_SCALE);
 
     super::font::text(lcd, "UP/DN STEP  #/EXIT STOP", 6, 98, &FONT_6X10, DIM(), None);
     let m = super::rx_meter::MARGIN;
@@ -101,15 +103,10 @@ where
         put_0(&mut ch, (app.watching_channel_num() + 1) as u32, 3);
         let x = 154 - ch.as_str().len() as i32 * 6;
         super::font::text(lcd, ch.as_str(), x, 28, &FONT_6X10, TEXT(), None);
-        super::font::text(
-            lcd,
-            app.side_name_str(app.watching_index()),
-            6,
-            44,
-            &FONT_6X10,
-            TEXT(),
-            None,
-        );
+        // The name in the large font when it fits the width, else medium.
+        let name = app.side_name_str(app.watching_index());
+        let (font, y) = if name.len() <= 16 { (&FONT_9X18, 46) } else { (&FONT_6X10, 44) };
+        super::font::text(lcd, name, 6, y, font, TEXT(), None);
     } else {
         super::font::text(lcd, "VFO", 136, 28, &FONT_6X10, TEXT(), None);
     }
