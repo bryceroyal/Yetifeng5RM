@@ -368,6 +368,8 @@ const REG_AF_FILTER: u8 = 0x2B;
 /// audio on a real radio (less harsh, less hiss); the 3 kHz LPF made no
 /// audible difference either way.
 const AF_FILTER_RX_VALUE: u16 = 0x0000;
+/// Bit 8: RX de-emphasis off, for the RX DE-EMPH setting.
+const AF_FILTER_NO_DEEMPH: u16 = 0x0100;
 
 /// REG 0x47: audio-out routing. Base value 0x6040 ORed with one of the
 /// state bitfields below -- confirmed against the *stock* K6/5RH firmware's
@@ -522,6 +524,8 @@ pub struct Fd6818<'a> {
     vol_narrowband: u8,
     mic_mod_depth: u8,
     mic_gain_setting: u8,
+    /// RX de-emphasis (SETTINGS → AUDIO → RX DE-EMPH); off gives brighter audio.
+    rx_deemph: bool,
     cts_mod_depth: u8,
     dcs_mod_depth: u8,
     pa_target: u8,
@@ -543,6 +547,7 @@ impl<'a> Fd6818<'a> {
             vol_narrowband: 25,
             mic_mod_depth: 0,
             mic_gain_setting: 0,
+            rx_deemph: true,
             cts_mod_depth: 0,
             dcs_mod_depth: 0,
             pa_target: 100,
@@ -1100,6 +1105,11 @@ impl<'a> Fd6818<'a> {
         self.mic_gain_setting = setting;
     }
 
+    /// Takes effect the next time receive starts.
+    pub fn set_rx_deemph(&mut self, on: bool) {
+        self.rx_deemph = on;
+    }
+
     pub fn apply_tx_mic_gain(&mut self, syst: &mut SYST) {
         // A setting of 1..=128 replaces the low 7 bits; anything else is the
         // default. The calibration byte isn't used: its level was too quiet.
@@ -1637,7 +1647,8 @@ impl<'a> Fd6818<'a> {
         let prefix = self.state_on_prefix();
         self.write_reg(syst, REG_STATE, prefix);
         self.write_reg(syst, REG_STATE, STATE_RX_ON);
-        self.write_reg(syst, REG_AF_FILTER, AF_FILTER_RX_VALUE);
+        let off = if self.rx_deemph { 0 } else { AF_FILTER_NO_DEEMPH };
+        self.write_reg(syst, REG_AF_FILTER, AF_FILTER_RX_VALUE | off);
         self.select_band(syst);
     }
 

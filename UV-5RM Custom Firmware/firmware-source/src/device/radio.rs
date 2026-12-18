@@ -518,6 +518,10 @@ impl<'a> Radio<'a> {
         self.fd6818.set_mic_gain_setting(setting);
     }
 
+    pub fn set_rx_deemph(&mut self, on: bool) {
+        self.fd6818.set_rx_deemph(on);
+    }
+
     pub fn set_roger_tone(&mut self, tone: RogerTone) {
         self.roger_tone = tone;
     }

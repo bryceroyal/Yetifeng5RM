@@ -397,6 +397,8 @@ impl<'a> App<'a> {
         self.radio.set_rptrl(s.rptrl);
         self.radio.set_beeps_enabled(s.beeps_switch);
         self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
+        // Settings byte 67: 1 turns RX de-emphasis off; anything else leaves it on.
+        self.radio.set_rx_deemph(s.boot_text_line2[11] != 1);
         self.radio.set_roger_tone(RogerTone::from_u8(s.roger_tone));
         self.radio.set_rit_offset(s.rit_offset as i32 * 10);
         self.radio
