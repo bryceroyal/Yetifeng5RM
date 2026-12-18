@@ -1327,7 +1327,7 @@ fn test_fm_scan() {
         // Scan: firmware, drawn in the theme's colours directly.
         reset(0);
         // mic 1: the stand-in's "receiving a signal" moment.
-        ui::scan::draw_scan(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: false, b_selected: false }, &mut ui::scan::Cache::new());
+        ui::scan::draw_scan(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: true, b_selected: true }, &mut ui::scan::Cache::new());
         shot(&format!("scan_{t:02}"));
     }
     screens::set_theme(&ui::theme::scheme::PHOSPHOR);

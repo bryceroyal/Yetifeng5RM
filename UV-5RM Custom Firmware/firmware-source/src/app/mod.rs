@@ -387,6 +387,13 @@ impl<'a> App<'a> {
         self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
         // Settings byte 67: 1 turns RX de-emphasis off; anything else leaves it on.
         self.radio.set_rx_deemph(s.boot_text_line2[11] != 1);
+        // Byte 69: BRIGHT 1..=8 (else full). Byte 70: CONTRAST 1..=4, darkest
+        // to lightest: the panel's gamma curves 1, 2, 3, then 0 (its default,
+        // also used for any other value). Sent from the main loop.
+        crate::board::set_lcd_brightness(s.boot_text_line2[13]);
+        let c = s.boot_text_line2[14];
+        let curve = if (1..=3).contains(&c) { c } else { 0 };
+        unsafe { crate::drivers::st7735::GAMMA_REQ = curve + 1 };
         self.radio.set_roger_tone(RogerTone::from_u8(s.roger_tone));
         self.radio.set_rit_offset(s.rit_offset as i32 * 10);
         self.radio

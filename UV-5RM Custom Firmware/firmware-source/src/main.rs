@@ -189,7 +189,7 @@ fn main() -> ! {
     });
     dp.crm
         .apb1en()
-        .modify(|_, w| w.spi2en().set_bit().tmr14en().set_bit());
+        .modify(|_, w| w.spi2en().set_bit().tmr14en().set_bit().tmr6en().set_bit());
     let _ = dp.crm.ahben().read();
 
     // PA0/PA1 analog mode for the VOX mic level / battery voltage ADC
@@ -504,6 +504,10 @@ fn main() -> ! {
             {
                 let rssi = app.radio_mut().rssi(&mut cp.SYST);
                 app.set_rssi_raw(rssi as u8);
+            }
+            let g = unsafe { core::mem::take(&mut drivers::st7735::GAMMA_REQ) };
+            if g != 0 {
+                display.as_draw_target().set_gamma_curve(g - 1);
             }
             ui::draw(&mut display, &mut app, &mut ui_state, &mut cp.SYST);
         }

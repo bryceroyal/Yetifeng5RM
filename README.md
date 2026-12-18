@@ -190,6 +190,11 @@ channels and everything else stay as they are.
 - **`RX DE-EMPH`** (under `AUDIO`): `ON`, the default, gives smoother received audio with less hiss.
   `OFF` gives brighter, punchier audio for weak or muffled stations. It takes effect when you
   leave `SETTINGS`.
+- **`BRIGHT`** (under `DISPLAY`): backlight brightness, 1 to 8. 8, the default, is full brightness.
+  The light timer still turns it off, and it comes back at the level you chose.
+- **`CONTRAST`** (under `DISPLAY`): 1 to 4, darkest to lightest. 1 to 3 give deeper blacks and warmer
+  colours, closer to an old phosphor screen. 4, the default, is the original look, with the logo
+  clearly visible behind the menus. Both take effect when you leave `SETTINGS`.
 - **Listening while in `SETTINGS`:** received audio keeps playing while you change settings, with a
   short gap when you move between some groups.
 - **`RX SCRAMBLE`:** this only unscrambles received audio, from radios using standard voice-inversion
