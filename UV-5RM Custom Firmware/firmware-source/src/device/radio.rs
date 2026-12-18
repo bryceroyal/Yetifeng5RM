@@ -22,6 +22,16 @@ const MORSE_K_TONES: [(u8, u8); 5] = [(80, 15), (0, 5), (80, 5), (0, 5), (80, 15
 const CHIRP_TONES: [(u8, u8); 3] = [(90, 4), (135, 4), (180, 6)];
 
 const TONE_SETTLE_MS: u32 = 2;
+/// After receive starts (power-on, leaving an app, a power-save wake) the
+/// chip's audio output takes a moment to settle; turning the speaker on
+/// before then pops. 100 ms, in 100 us uptime ticks.
+const AF_SETTLE_TICKS: u16 = 1000;
+/// How long muted audio is left to die away before the speaker amp goes off.
+const SPEAKER_FADE_MS: u32 = 20;
+/// How long the speaker amp takes to shut down fully, in 100 us uptime
+/// ticks: receive isn't restarted until then. Tuned by ear on a radio: 10 ms
+/// was enough and 0 popped; 30 ms leaves a margin.
+const AMP_OFF_TICKS: u16 = 300;
 
 /// OpenGD77-style boot-tune note table: standard 12-tone equal temperament,
 /// A2=110Hz, values in `hz_div_10`. Index 0 is `tone_index` 1 (A2), so a
@@ -322,6 +332,10 @@ pub struct Radio<'a> {
     sq_debounce: u8,
 
     rf_parked: bool,
+    /// When receive last started (uptime ticks), for `AF_SETTLE_TICKS`.
+    rx_started: u16,
+    /// When the speaker amp was last switched off (uptime ticks).
+    amp_off_at: u16,
 
     rssi_open: bool,
     rssi_debounce: u8,
@@ -362,6 +376,8 @@ impl<'a> Radio<'a> {
             audio_open: false,
             sq_debounce: 0,
             rf_parked: false,
+            rx_started: 0,
+            amp_off_at: 0,
             rssi_open: false,
             rssi_debounce: 0,
             tx_state: false,
@@ -387,8 +403,22 @@ impl<'a> Radio<'a> {
     }
 
     pub fn set_speaker(&mut self, on: bool) {
+        if self.speaker_on && !on {
+            self.amp_off_at = crate::hal::uptime::now();
+        }
         self.speaker_on = on;
         board::set_speaker_switch(self.gpiob, on);
+    }
+
+    /// Turns the speaker amp off without a pop: switching it off while audio
+    /// is playing clicks, so the audio is muted first and given a moment to
+    /// die away.
+    fn speaker_off_quietly(&mut self, syst: &mut SYST) {
+        if self.speaker_on {
+            self.fd6818.set_af_out(syst, AfOutState::Mute, self.cfg.wide_band, self.cfg.modulation);
+            delay::ms(syst, SPEAKER_FADE_MS);
+        }
+        self.set_speaker(false);
     }
 
     /// Load PA calibration for the given TX frequency+power from flash,
@@ -516,6 +546,10 @@ impl<'a> Radio<'a> {
 
     pub fn set_mic_gain_setting(&mut self, setting: u8) {
         self.fd6818.set_mic_gain_setting(setting);
+    }
+
+    pub fn set_rx_deemph(&mut self, on: bool) {
+        self.fd6818.set_rx_deemph(on);
     }
 
     pub fn set_roger_tone(&mut self, tone: RogerTone) {
@@ -752,13 +786,13 @@ impl<'a> Radio<'a> {
         if self.audio_open && self.fd6818.tail_detected(syst) && !self.monitor {
             self.audio_open = false;
             self.sq_debounce = 0;
+            self.speaker_off_quietly(syst);
             self.fd6818.set_af_out(
                 syst,
                 AfOutState::Mute,
                 self.cfg.wide_band,
                 self.cfg.modulation,
             );
-            self.set_speaker(false);
             return false;
         }
 
@@ -787,6 +821,11 @@ impl<'a> Radio<'a> {
             if self.sq_debounce >= debounce_ticks {
                 self.audio_open = open;
                 self.sq_debounce = 0;
+                // Speaker off quietly before the audio path changes, on after
+                // it has settled: switching the amp onto a moving output pops.
+                if !open {
+                    self.speaker_off_quietly(syst);
+                }
                 let state = if open {
                     AfOutState::RxAudio
                 } else {
@@ -799,7 +838,12 @@ impl<'a> Radio<'a> {
                     self.cfg.modulation,
                 );
                 board::set_rx_led(self.gpioa, open);
-                self.set_speaker(open);
+                if open {
+                    let since = crate::hal::uptime::now().wrapping_sub(self.rx_started);
+                    let wait = AF_SETTLE_TICKS.saturating_sub(since) as u32 / 10;
+                    delay::ms(syst, wait + TONE_SETTLE_MS);
+                    self.set_speaker(true);
+                }
             }
         } else {
             self.sq_debounce = 0;
@@ -808,22 +852,15 @@ impl<'a> Radio<'a> {
     }
 
     pub fn stop_for_app(&mut self, syst: &mut SYST) {
-        // An app gets a clean audio path; leaving it re-enters RX, which
-        // restores the channel's scramble.
-        self.fd6818.set_scramble(syst, 0);
-        self.fd6818.set_af_out(
-            syst,
-            AfOutState::Mute,
-            self.cfg.wide_band,
-            self.cfg.modulation,
-        );
+        // Only mute and switch the speaker off, as RPT FINDER does between its
+        // checks: changing the chip's scramble or state here popped. Apps
+        // that use the radio set it up themselves; leaving re-enters RX.
+        self.speaker_off_quietly(syst);
         self.audio_open = false;
         self.sq_debounce = 0;
         self.rssi_open = false;
         self.rssi_debounce = 0;
         board::set_rx_led(self.gpioa, false);
-        self.set_speaker(false);
-        self.rf_sleep(syst);
     }
 
     pub fn rssi(&mut self, syst: &mut SYST) -> u16 {
@@ -864,11 +901,17 @@ impl<'a> Radio<'a> {
 
     // TX / RX state machine
     pub fn enter_rx(&mut self, syst: &mut SYST) {
+        // Speaker off, and fully off, before the chip is reconfigured: the
+        // amp takes a moment to shut down and passes any jump until it has.
+        self.speaker_off_quietly(syst);
+        let since = crate::hal::uptime::now().wrapping_sub(self.amp_off_at);
+        delay::ms(syst, AMP_OFF_TICKS.saturating_sub(since) as u32 / 10);
         self.fd6818.idle(syst);
         self.fd6818.pa_off(syst);
         self.fd6818.set_tx_band_off(syst);
         self.fd6818.power_rx(syst);
         self.rf_parked = false;
+        self.rx_started = crate::hal::uptime::now();
         self.fd6818.set_scramble(syst, self.scramble_level);
         let tuned_freq_hz = if matches!(
             self.cfg.modulation,

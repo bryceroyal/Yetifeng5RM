@@ -69,7 +69,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 b581bdd15f76e0c8
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 df6151f187631c1f
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -185,6 +185,11 @@ channels and everything else stay as they are.
   like a volume knob, so if you change it, check how you sound on another radio. Pressing 0 while
   editing returns to `DEFAULT`. The deviation at `DEFAULT` hasn't been measured, so ask someone how
   you sound before relying on it.
+- **`RX DE-EMPH`** (under `AUDIO`): `ON`, the default, gives smoother received audio with less hiss.
+  `OFF` gives brighter, punchier audio for weak or muffled stations. It takes effect when you
+  leave `SETTINGS`.
+- **Listening while in `SETTINGS`:** received audio keeps playing while you change settings, with a
+  short gap when you move between some groups.
 - **`RX SCRAMBLE`:** this only unscrambles received audio, from radios using standard voice-inversion
   scramble groups 1 to 8. This chip doesn't scramble what it transmits, so it gives you no privacy.
 - **CALL button:** set to `TEXT` under `KEYS` → `S1-SH`. If yours doesn't open `TEXT` after flashing,

@@ -28,6 +28,10 @@ pub const CONTACT_COUNT: i32 = 20;
 /// 0 is the default level, the same as 127; 1 to 128 are register values 0 to 127.
 #[cfg(feature = "g_radio")]
 const MIC_GAIN_AT: usize = 66 - 40;
+/// RX de-emphasis lives in settings byte 67: 1 is off, anything else is on
+/// (the default), so the old boot text can never turn it off.
+#[cfg(feature = "g_audio")]
+const DEEMPH_AT: usize = 67 - 40;
 pub const SUBAUDIO_MAX_INDEX: i32 = 259;
 
 // segments
@@ -412,6 +416,7 @@ pub enum SettingItem {
     Scrm,
     Rtone,
     Tail,
+    Deemph,
     Rptrl,
     Roge,
     ScanMd,
@@ -481,7 +486,7 @@ impl SettingsGroup {
             ],
             #[cfg(feature = "g_audio")]
             SettingsGroup::Sig => {
-                &[Beep, Vox, VoxLv, VoxDly, Rtone, Tail, Rptrl, Roge]
+                &[Deemph, Beep, Vox, VoxLv, VoxDly, Rtone, Tail, Rptrl, Roge]
             }
             #[cfg(feature = "g_disp")]
             SettingsGroup::Display => &[Abr, AutoLk, Theme],
@@ -558,6 +563,8 @@ impl SettingItem {
             Rtone => "RTONE",
             #[cfg(feature = "g_audio")]
             Tail => "STE",
+            #[cfg(feature = "g_audio")]
+            Deemph => "RX DE-EMPH",
             #[cfg(feature = "g_audio")]
             Rptrl => "RPTRL",
             #[cfg(feature = "g_audio")]
@@ -778,6 +785,8 @@ pub extern "C" fn app_entry(api: &Api, ev: AppEvent) -> AppResult {
 }
 
 fn enter(api: &Api) -> AppResult {
+    // Keep receiving while in SETTINGS: it doesn't use the radio itself.
+    (api.enter_rx)();
     let phase = match handoff_take(api) {
         None => Phase::Groups { index: 0 },
         Some((gi, ACT_GROUPS)) => Phase::Groups { index: gi },
@@ -1260,6 +1269,8 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         #[cfg(feature = "g_audio")]
         Tail => st.settings.tail_elimination as i32,
         #[cfg(feature = "g_audio")]
+        Deemph => (st.settings.boot_text_and_tune[DEEMPH_AT] != 1) as i32,
+        #[cfg(feature = "g_audio")]
         Rptrl => st.settings.rptrl as i32,
 
         #[cfg(feature = "g_disp")]
@@ -1348,7 +1359,7 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         ChDisp => clamp_step(cur, up, 0, 2),
 
         #[cfg(feature = "g_audio")]
-        Beep | Tail | Vox => 1 - cur,
+        Beep | Tail | Vox | Deemph => 1 - cur,
         #[cfg(feature = "g_audio")]
         Roge => clamp_step(cur, up, 0, 5),
         #[cfg(feature = "g_audio")]
@@ -1463,6 +1474,8 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         Rtone => st.settings.rtone = v as u8,
         #[cfg(feature = "g_audio")]
         Tail => st.settings.tail_elimination = v != 0,
+        #[cfg(feature = "g_audio")]
+        Deemph => st.settings.boot_text_and_tune[DEEMPH_AT] = if v != 0 { 0 } else { 1 },
         #[cfg(feature = "g_audio")]
         Rptrl => st.settings.rptrl = v as u8,
 
@@ -1809,7 +1822,7 @@ fn value_text_for(
         ),
 
         #[cfg(feature = "g_audio")]
-        Beep | Tail | Vox => on_off(out, current_value(api, st, item)),
+        Beep | Tail | Vox | Deemph => on_off(out, current_value(api, st, item)),
         #[cfg(feature = "g_audio")]
         VoxDly => {
             let deci_s = 5 + current_value(api, st, item);
