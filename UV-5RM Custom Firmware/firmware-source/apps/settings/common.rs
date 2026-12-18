@@ -785,6 +785,8 @@ pub extern "C" fn app_entry(api: &Api, ev: AppEvent) -> AppResult {
 }
 
 fn enter(api: &Api) -> AppResult {
+    // Keep receiving while in SETTINGS: it doesn't use the radio itself.
+    (api.enter_rx)();
     let phase = match handoff_take(api) {
         None => Phase::Groups { index: 0 },
         Some((gi, ACT_GROUPS)) => Phase::Groups { index: gi },
