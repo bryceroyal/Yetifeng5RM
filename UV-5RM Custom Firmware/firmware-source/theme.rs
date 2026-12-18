@@ -40,6 +40,8 @@ pub const SELECT_TEXT: u16 = 0x0001;
 pub const TITLE_BG: u16 = 0x0002;
 pub const TITLE_TEXT: u16 = 0xFD02;
 
+/// Apps draw signal meter segment `i` with the value `METER_KEY + i`.
+pub const METER_KEY: u16 = 0x0003;
 /// Number of colours in a theme: the 15 roles above, the menu backdrop's tint
 /// and the 13 signal meter segments, in this order.
 pub const ROLES: usize = 29;

@@ -23,6 +23,8 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
+| **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip |
+| **FM RADIO** | Themed, with a large 7-segment frequency and the same signal meter as the main screen and scans |
 | **Look and feel** | Skull start-up logo with snow falling over it, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
@@ -69,7 +71,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 df6151f187631c1f
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e986fdd9e9d97255
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads

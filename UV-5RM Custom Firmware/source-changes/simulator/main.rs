@@ -26,6 +26,8 @@ mod search2;
 mod textapp;
 #[path = "../../firmware-source/apps/txlab/src/logic.rs"]
 mod txlab;
+#[path = "../../firmware-source/apps/fm/src/logic.rs"]
+mod fm;
 
 mod flash_map {
     pub mod addr {
@@ -91,6 +93,18 @@ pub mod ui {
     pub mod icons;
     #[path = "../../../firmware-source/src/ui/standby.rs"]
     mod standby;
+    #[path = "../../../firmware-source/src/ui/scan.rs"]
+    pub mod scan;
+    #[path = "../../../firmware-source/rx_meter.rs"]
+    pub mod rx_meter;
+
+    pub(crate) fn clear_strip<D: DrawTarget<Color = Rgb565>>(lcd: &mut D, y: i32, h: i32) {
+        use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
+        Rectangle::new(Point::new(0, y), Size::new(SCREEN_W as u32, h as u32))
+            .into_styled(PrimitiveStyle::with_fill(theme::BLACK()))
+            .draw(lcd)
+            .ok();
+    }
 
     /// The main screen drawn from scratch.
     pub fn draw_main<D: DrawTarget<Color = Rgb565>>(lcd: &mut D, app: &crate::app::App) {
@@ -288,6 +302,14 @@ extern "C" fn blit(_x: i16, _y: i16, _w: u16, _h: u16, _p: *const u16) {}
 extern "C" fn draw_text(x: i16, y: i16, t: *const u8, len: u16, fg: u16, bg: u16, font: u8) -> u16 {
     let bytes = unsafe { std::slice::from_raw_parts(t, len as usize) };
     let text = std::str::from_utf8(bytes).unwrap();
+    if font == 4 || font == 5 {
+        // Themed first, as the firmware does: the unlit segments mix the two.
+        let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
+        let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
+        let scale = if font == 5 { 4 } else { 2 };
+        assert!(x as i32 + ui::font::seg7_width(text, scale) <= W as i32, "7-segment text runs off the screen: {text:?}");
+        return ui::font::seg7(sim(), text, x as i32, y as i32, scale, fg, bg) as u16;
+    }
     let f: &MonoFont<'_> = match font {
         2 => &FONT_9X18,
         1 => &FONT_6X10,
@@ -401,8 +423,9 @@ extern "C" fn fmt_freq(hz: u32, out: *mut u8) -> u16 {
     copy_str(&format!("{}.{:05}", hz / 1_000_000, (hz % 1_000_000) / 10), out)
 }
 extern "C" fn fm_tune(_: u32) {}
+static mut FM_RSSI: u32 = 0;
 extern "C" fn fm_status() -> u32 {
-    0
+    unsafe { FM_RSSI << 8 }
 }
 extern "C" fn fm_load(_: *mut u8, _: u16) -> bool {
     false
@@ -1248,6 +1271,67 @@ pub(crate) const APPS: &[(&str, Option<&str>)] = &[
     ("SETTINGS", None), ("CHAN MGR", None), ("SEARCH/QT SCAN", None), ("SPECTRUM", None), ("BAND SWEEP", None),
     ("FOX HUNT", None), ("RPT FINDER", None), ("TEXT", None), ("FM", None),
 ];
+
+/// The FM app and the scan screen, in each theme listed in the file named by
+/// FMSCAN_THEMES (one theme per line: its role colours in hex), or the
+/// built-in one.
+fn test_fm_scan() {
+    println!("FM and scan screens");
+    let themes: Vec<Vec<u16>> = match std::env::var("FMSCAN_THEMES") {
+        Ok(p) => std::fs::read_to_string(p)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_whitespace().map(|h| u16::from_str_radix(h, 16).unwrap()).collect())
+            .collect(),
+        Err(_) => vec![ui::theme::scheme::PHOSPHOR.to_vec()],
+    };
+    unsafe { ui::font::SEG7_GHOST = std::env::var("SEG7_GHOST").map_or(true, |v| v != "0") };
+    // Every 7-segment character at both sizes.
+    reset(0);
+    let (fg, bg) = (Rgb565::new(31, 40, 0), Rgb565::BLACK);
+    ui::font::seg7(sim(), "01234", 4, 4, 4, fg, bg);
+    ui::font::seg7(sim(), "56789", 4, 42, 4, fg, bg);
+    ui::font::seg7(sim(), "-0123456789.", 4, 84, 2, fg, bg);
+    ui::font::seg7(sim(), "162.400", 4, 104, 2, fg, bg);
+    shot("seg7_sheet");
+    for (t, roles) in themes.iter().enumerate() {
+        screens::set_theme(roles);
+        // The main screen receiving on A.
+        reset(0);
+        ui::draw_main(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: false, b_selected: false });
+        shot(&format!("main_{t:02}"));
+        reset(0);
+        ui::draw_main(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: true, b_selected: false });
+        shot(&format!("mainlong_{t:02}"));
+        reset(0);
+        ui::draw_main(sim(), &app::App { transmitting: true, mic: 200, busy: true, long_name: true, b_selected: false });
+        shot(&format!("mainbusy_{t:02}"));
+        reset(0);
+        ui::draw_main(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: true, b_selected: true });
+        shot(&format!("mainb_{t:02}"));
+        // FM: an app, so its colours go through the firmware's remap.
+        reset(0);
+        unsafe { FM_RSSI = 38 };
+        fm::entry(&API, AppEvent::Enter);
+        fm::entry(&API, AppEvent::Tick { dt_100us: 100 });
+        fm::entry(&API, AppEvent::Draw);
+        let keys = ui::theme::scheme::METER_KEY..ui::theme::scheme::METER_KEY + 13;
+        let lit = sim().fb.iter().filter(|p| keys.contains(p)).count();
+        if t == 0 {
+            check(lit > 100, "FM: signal meter drawn in the meter colours");
+        }
+        for p in sim().fb.iter_mut() {
+            *p = ui::theme::remap(*p);
+        }
+        shot(&format!("fm_{t:02}"));
+        // Scan: firmware, drawn in the theme's colours directly.
+        reset(0);
+        // mic 1: the stand-in's "receiving a signal" moment.
+        ui::scan::draw_scan(sim(), &app::App { transmitting: false, mic: 1, busy: false, long_name: false, b_selected: false }, &mut ui::scan::Cache::new());
+        shot(&format!("scan_{t:02}"));
+    }
+    screens::set_theme(&ui::theme::scheme::PHOSPHOR);
+}
 
 fn test_menus() {
     println!("Menus: firmware list code over the real logo");
@@ -2697,6 +2781,7 @@ fn main() {
     test_search_qt();
     test_text();
     test_menus();
+    test_fm_scan();
     check(unsafe { TONE_ON_CALLS } == 0, "no app called the transmitting tone function");
     unsafe {
         println!("\n{} passed, {} failed", PASSES, FAILS);
