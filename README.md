@@ -71,7 +71,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e986fdd9e9d97255
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 bb29bbc44b9c5733
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
