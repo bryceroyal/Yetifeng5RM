@@ -12,27 +12,21 @@ pub mod app {
         NameFreq,
     }
 
-    fn map(v: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
-        (v - a) * (d - c) / (b - a) + c
-    }
-
-    pub fn s_meter_level_of(dbm: i32) -> u8 {
-        let pos = (-dbm).clamp(53, 141);
-        if pos >= 93 {
-            map(pos, 141, 93, 1, 9).clamp(1, 9) as u8
-        } else {
-            (9 + map(pos, 93, 53, 0, 4).clamp(0, 4)) as u8
-        }
-    }
-
     /// The main screen's view of the radio.
     pub struct App {
         pub transmitting: bool,
         pub mic: u8,
+        /// Every indicator the main screen can show switched on at once.
+        pub busy: bool,
+        /// Side B's channel has a name too long for the large font.
+        pub long_name: bool,
+        /// Side B (a named channel) is the selected side.
+        pub b_selected: bool,
     }
 
     impl App {
-        pub fn audio_open(&self) -> bool { false }
+        /// Receiving a signal: the scan screen's preview (`mic` 1, not transmitting).
+        pub fn audio_open(&self) -> bool { !self.transmitting && self.mic == 1 }
         pub fn battery_bars(&self) -> u8 { 4 }
         pub fn battery_voltage_cv(&self) -> u16 { 790 }
         pub fn chan_mode_short(&self) -> &str { "ALL" }
@@ -45,40 +39,52 @@ pub mod app {
         pub fn dual_standby_enabled(&self) -> bool { true }
         pub fn freq_input_digit(&self, _idx: usize) -> u8 { 0 }
         pub fn freq_input_len(&self) -> usize { 0 }
-        pub fn is_key_locked(&self) -> bool { false }
-        pub fn is_monitor(&self) -> bool { false }
+        pub fn is_key_locked(&self) -> bool { self.busy }
+        pub fn is_monitor(&self) -> bool { self.busy }
         pub fn is_transmitting(&self) -> bool { self.transmitting }
         pub fn last_signal_peak(&self) -> Option<(usize, i32)> { None }
-        pub fn last_signal_side(&self) -> Option<usize> { None }
-        pub fn master_index(&self) -> usize { 0 }
+        pub fn last_signal_side(&self) -> Option<usize> { self.busy.then_some(1) }
+        pub fn master_index(&self) -> usize { self.b_selected as usize }
         pub fn mic_level(&self) -> u8 { self.mic }
         pub fn no_channels_notice(&self) -> bool { false }
-        pub fn power_save_active(&self) -> bool { false }
-        pub fn rssi_dbm(&self) -> i32 { -120 }
+        pub fn power_save_active(&self) -> bool { self.busy }
+        pub fn rssi_dbm(&self) -> i32 { if self.audio_open() { -67 } else { -120 } }
         pub fn rssi_open(&self) -> bool { false }
         pub fn rx_blink_on(&self) -> bool { false }
         pub fn side_channel_num(&self, _i: usize) -> u16 { 0 }
-        pub fn side_freq_dir(&self, _i: usize) -> u8 { 0 }
+        pub fn side_freq_dir(&self, i: usize) -> u8 { if self.busy { [1, 2][i] } else { 0 } }
         pub fn side_freq_hz(&self, i: usize) -> u32 { [146_520_000, 162_550_000][i] }
         pub fn side_is_channel_mode(&self, i: usize) -> bool { i == 1 }
         pub fn side_modulation(&self, _i: usize) -> Modulation { Modulation::Fm }
-        pub fn side_name_str(&self, i: usize) -> &str { ["", "WX1"][i] }
-        pub fn side_offset_hz(&self, _i: usize) -> u32 { 0 }
+        pub fn side_name_str(&self, i: usize) -> &str { ["", if self.long_name || self.busy { "POLICE DISP" } else { "WX1" }][i] }
+        pub fn side_step_deci_hz(&self, i: usize) -> u32 { [25_000, 125_000][i] }
+        pub fn side_offset_hz(&self, _i: usize) -> u32 { if self.busy { 600_000 } else { 0 } }
         pub fn side_power(&self, i: usize) -> Power { [Power::High, Power::Low][i] }
-        pub fn side_reversed(&self, _i: usize) -> bool { false }
-        pub fn side_subaudio_rx(&self, _i: usize) -> SubAudio { SubAudio::None }
-        pub fn side_subaudio_tx(&self, i: usize) -> SubAudio {
-            if i == 0 { SubAudio::Ctcss(1000) } else { SubAudio::None }
+        pub fn side_reversed(&self, _i: usize) -> bool { self.busy }
+        pub fn side_subaudio_rx(&self, _i: usize) -> SubAudio {
+            if self.busy { SubAudio::Dcs { code: 0o754, inverted: true } } else { SubAudio::None }
         }
-        pub fn side_tx_freq_hz(&self, i: usize) -> u32 { self.side_freq_hz(i) }
+        pub fn side_subaudio_tx(&self, i: usize) -> SubAudio {
+            if i == 0 || self.busy { SubAudio::Ctcss(1000) } else { SubAudio::None }
+        }
+        pub fn side_tx_freq_hz(&self, i: usize) -> u32 {
+            let f = self.side_freq_hz(i);
+            match self.side_freq_dir(i) { 1 => f + self.side_offset_hz(i), 2 => f - self.side_offset_hz(i), _ => f }
+        }
         pub fn side_wide_band(&self, i: usize) -> bool { i == 0 }
-        pub fn s_meter_level(&self) -> u8 { 0 }
-        pub fn s_meter_over_s9_dbm(&self) -> i32 { 0 }
-        pub fn s_meter_s_number(&self) -> u8 { 0 }
+        pub fn s_meter_level(&self) -> u8 { crate::ui::rx_meter::level_of(self.rssi_dbm()) }
+        pub fn s_meter_over_s9_dbm(&self) -> i32 { crate::ui::rx_meter::over_s9_of(self.rssi_dbm()) }
+        pub fn s_meter_s_number(&self) -> u8 { crate::ui::rx_meter::s_number_of(self.rssi_dbm()) }
         pub fn tx_elapsed_seconds(&self) -> u32 { 12 }
         pub fn tx_prohibited(&self) -> bool { false }
-        pub fn vox_enabled(&self) -> bool { false }
-        pub fn watching_index(&self) -> usize { 0 }
+        pub fn vox_enabled(&self) -> bool { self.busy }
+        pub fn watching_index(&self) -> usize { self.b_selected as usize }
+        // The scan screen, scanning up through channel 12 of WEATHER.
+        pub fn scan_direction_up(&self) -> bool { true }
+        pub fn watching_is_channel_mode(&self) -> bool { true }
+        pub fn watching_channel_num(&self) -> u16 { 11 }
+        pub fn watching_freq_hz(&self) -> u32 { 162_400_000 }
+        pub fn chan_mode_name(&self) -> &str { "WEATHER" }
     }
 }
 
@@ -184,7 +190,7 @@ pub fn write_role_maps(out: &str, logo_path: &str) {
     let main = role_map(
         &|_| {
             crate::reset(0);
-            let a = app::App { transmitting: true, mic: 255 };
+            let a = app::App { transmitting: true, mic: 255, busy: false, long_name: false, b_selected: false };
             ui::draw_main(crate::sim(), &a);
         },
         &logo,

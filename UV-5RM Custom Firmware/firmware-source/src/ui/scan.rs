@@ -1,17 +1,22 @@
 use super::standby::draw_frequency;
 use super::{clear_strip, TextBuf, SCREEN_H};
 use crate::app;
-use super::{put_0, put_dec, Sink};
+use super::{put_0, Sink};
 use embedded_graphics::mono_font::ascii::FONT_6X10;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
-use super::theme::TEXT as FG;
+use super::theme::{BRIGHT, DIM, LINE, TEXT};
 
-const HEADER_Y: i32 = 4;
-const HEADER_H: i32 = 26;
-const FREQ_Y: i32 = 40;
+// Below the title bar: band and channel, the channel's name, then the
+// frequency and the key hint, with the receive meter at the bottom exactly as
+// on the main screen.
+const HEADER_Y: i32 = 14;
+const HEADER_H: i32 = 34;
+const FREQ_Y: i32 = 56;
 const FREQ_H: i32 = 22;
+const FREQ_BASE: i32 = 72;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Snapshot {
@@ -23,11 +28,12 @@ struct Snapshot {
 
 pub(crate) struct Cache {
     snap: Option<Snapshot>,
+    meter: Option<super::standby::MeterState>,
 }
 
 impl Cache {
     pub fn new() -> Self {
-        Cache { snap: None }
+        Cache { snap: None, meter: None }
     }
 }
 
@@ -42,6 +48,7 @@ where
         freq_hz: app.watching_freq_hz(),
     };
 
+    let first = cache.snap.is_none();
     match cache.snap {
         None => full_redraw(lcd, app),
         Some(prev) => {
@@ -52,11 +59,12 @@ where
             }
             if prev.freq_hz != snap.freq_hz {
                 clear_strip(lcd, FREQ_Y, FREQ_H);
-                draw_frequency(lcd, snap.freq_hz, 60, FG());
+                draw_frequency(lcd, snap.freq_hz, FREQ_BASE, BRIGHT(), super::theme::BLACK(), 2);
             }
         }
     }
 
+    super::standby::draw_meter(lcd, app, &mut cache.meter, first);
     cache.snap = Some(snap);
 }
 
@@ -67,38 +75,42 @@ where
     clear_strip(lcd, 0, SCREEN_H);
 
     draw_header(lcd, app);
-    draw_frequency(lcd, app.watching_freq_hz(), 60, FG());
+    draw_frequency(lcd, app.watching_freq_hz(), FREQ_BASE, BRIGHT(), super::theme::BLACK(), 2);
 
-    super::font::text(lcd, "UP/DN STEP  #/EXIT STOP", 4, 120, &FONT_6X10, FG(), None);
+    super::font::text(lcd, "UP/DN STEP  #/EXIT STOP", 6, 98, &FONT_6X10, DIM(), None);
+    let m = super::rx_meter::MARGIN;
+    Rectangle::new(Point::new(m, super::rx_meter::RULE_Y), Size::new((160 - 2 * m) as u32, 1))
+        .into_styled(PrimitiveStyle::with_fill(LINE()))
+        .draw(lcd)
+        .ok();
 }
 
 fn draw_header<D>(lcd: &mut D, app: &app::App)
 where
     D: DrawTarget<Color = Rgb565>,
 {
+    super::list::draw_title(
+        lcd,
+        if app.scan_direction_up() { "SCAN UP" } else { "SCAN DOWN" },
+    );
     clear_strip(lcd, HEADER_Y, HEADER_H);
-    let dir = if app.scan_direction_up() { "UP" } else { "DN" };
-    let mut header: TextBuf<27> = TextBuf::new();
+    super::font::text(lcd, app.chan_mode_name(), 6, 28, &FONT_6X10, DIM(), None);
     if app.watching_is_channel_mode() {
-        header.write_str(app.chan_mode_name()).ok();
-        header.write_str(" ").ok();
-        header.write_str(dir).ok();
-        header.write_str(" M").ok();
-        put_0(&mut header, (app.watching_channel_num() + 1) as u32, 3);
+        let mut ch: TextBuf<8> = TextBuf::new();
+        ch.write_str("CH ").ok();
+        put_0(&mut ch, (app.watching_channel_num() + 1) as u32, 3);
+        let x = 154 - ch.as_str().len() as i32 * 6;
+        super::font::text(lcd, ch.as_str(), x, 28, &FONT_6X10, TEXT(), None);
+        super::font::text(
+            lcd,
+            app.side_name_str(app.watching_index()),
+            6,
+            44,
+            &FONT_6X10,
+            TEXT(),
+            None,
+        );
     } else {
-        header.write_str(app.chan_mode_name()).ok();
-        header.write_str(" ").ok();
-        header.write_str(dir).ok();
-    }
-    super::font::text(lcd, header.as_str(), 4, 14, &FONT_6X10, FG(), None);
-    if app.watching_is_channel_mode() {
-        let hz = app.watching_freq_hz();
-        let mut line: TextBuf<26> = TextBuf::new();
-        line.write_str(app.side_name_str(app.watching_index())).ok();
-        line.write_str("  ").ok();
-        put_dec(&mut line, hz / 1_000_000);
-        line.write_str(".").ok();
-        put_0(&mut line, hz / 100 % 10_000, 4);
-        super::font::text(lcd, line.as_str(), 4, 27, &FONT_6X10, FG(), None);
+        super::font::text(lcd, "VFO", 136, 28, &FONT_6X10, TEXT(), None);
     }
 }

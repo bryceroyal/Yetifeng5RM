@@ -11,6 +11,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 
 use super::theme;
+use super::rx_meter;
 
 use theme::BLACK as BG;
 use theme::TEXT as FG;
@@ -43,15 +44,16 @@ const RIGHT_MARGIN: i32 = 6;
 const STRIPE_W: i32 = 3;
 
 const STATUS_HEIGHT: i32 = 12;
+// The selected side's band is tall, the other side's compact; see `layout`.
 const ROW1_H: i32 = 12;
-const ROW2_H: i32 = 22;
-const ROW3_H: i32 = 12;
-const BAND_HEIGHT: i32 = ROW1_H + ROW2_H + ROW3_H;
+const BAND_BIG: i32 = 60;
+const BAND_SMALL: i32 = 32;
 const BAND_TOP0: i32 = STATUS_HEIGHT + 1;
-const BAND_TOP1: i32 = BAND_TOP0 + BAND_HEIGHT + 1;
-const METER_RULE_Y: i32 = BAND_TOP1 + BAND_HEIGHT;
-const METER_TOP: i32 = METER_RULE_Y + 2;
-const METER_H: i32 = 14;
+
+const METER_RULE_Y: i32 = rx_meter::RULE_Y;
+const METER_TOP: i32 = rx_meter::TOP;
+const METER_H: i32 = rx_meter::H;
+const _: () = assert!(METER_RULE_Y == BAND_TOP0 + BAND_BIG + 1 + BAND_SMALL);
 
 const TINY_W: i32 = FONT_5X8.character_size.width as i32;
 const SMALL_W: i32 = FONT_6X10.character_size.width as i32;
@@ -112,7 +114,7 @@ struct RxStatusState {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct MeterState {
+pub(crate) struct MeterState {
     tx: bool,
     level: u8,
     live: bool,
@@ -124,6 +126,7 @@ struct MeterState {
 
 #[derive(Clone, Copy, PartialEq)]
 struct SideSnapshot {
+    step: u32,
     freq_hz: u32,
     is_channel_mode: bool,
     channel_num: u16,
@@ -174,6 +177,7 @@ impl Snapshot {
                 freq_dir: app.side_freq_dir(i),
                 wide_band: app.side_wide_band(i),
                 reversed: app.side_reversed(i),
+                step: app.side_step_deci_hz(i),
             }
         };
         Snapshot {
@@ -233,12 +237,17 @@ fn text_right<D>(
     text(lcd, s, font, SCREEN_W - RIGHT_MARGIN - w, baseline, color);
 }
 
-fn band_top(i: usize) -> i32 {
-    if i == 0 {
-        BAND_TOP0
-    } else {
-        BAND_TOP1
-    }
+/// Whether side `i` is drawn compact (it isn't the selected side).
+fn compact(app: &app::App, i: usize) -> bool {
+    i != app.master_index()
+}
+
+fn band_h(master: usize, i: usize) -> i32 {
+    if i == master { BAND_BIG } else { BAND_SMALL }
+}
+
+fn band_top(master: usize, i: usize) -> i32 {
+    if i == 0 { BAND_TOP0 } else { BAND_TOP0 + band_h(master, 0) + 1 }
 }
 
 fn full_redraw<D>(lcd: &mut D, app: &app::App, snap: &Snapshot)
@@ -248,15 +257,16 @@ where
     fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG());
     fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG());
     fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT());
-    fill(lcd, 0, BAND_TOP1 - 1, SCREEN_W, 1, HAIR());
+    fill(lcd, 0, band_top(snap.master_index, 1) - 1, SCREEN_W, 1, HAIR());
     fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR());
 
     draw_flags(lcd, app);
     for i in 0..2 {
+        let top = band_top(snap.master_index, i);
         draw_stripe(lcd, snap, i);
-        draw_row1(lcd, app, i, band_top(i));
-        draw_row2(lcd, app, i, band_top(i));
-        draw_row3(lcd, app, i, band_top(i));
+        draw_row1(lcd, app, i, top);
+        draw_row2(lcd, app, i, top);
+        draw_row3(lcd, app, i, top);
     }
 
     if app.tx_prohibited() {
@@ -283,11 +293,13 @@ where
             || p.no_channels_notice != snap.no_channels_notice
     });
     let first_frame = cache.structural.is_none();
+    // Switching sides changes both bands' sizes.
+    let master_moved = cache.structural.as_ref().map_or(false, |p| p.master_index != snap.master_index);
 
     let did_full_redraw = if overlay_active {
         first_frame || !prev_overlay_active || overlay_content_changed
     } else {
-        first_frame || prev_overlay_active
+        first_frame || prev_overlay_active || master_moved
     };
 
     if did_full_redraw {
@@ -308,7 +320,7 @@ where
         }
 
         for i in 0..2usize {
-            let top = band_top(i);
+            let top = band_top(snap.master_index, i);
             let p = &prev.sides[i];
             let s = &snap.sides[i];
             let is_master = i == snap.master_index;
@@ -353,6 +365,7 @@ where
             if master_changed
                 || row3_input_changed
                 || p_tx_here != s_tx_here
+                || p.step != s.step
                 || (
                     p.modulation,
                     p.power,
@@ -388,7 +401,7 @@ where
             lcd,
             app,
             i,
-            band_top(i),
+            band_top(app.master_index(), i),
             &mut cache.rx_status[i],
             did_full_redraw,
         );
@@ -559,7 +572,8 @@ where
     } else {
         HAIR()
     };
-    fill(lcd, 0, band_top(i), STRIPE_W, BAND_HEIGHT, color);
+    let m = snap.master_index;
+    fill(lcd, 0, band_top(m, i), STRIPE_W, band_h(m, i), color);
 }
 
 fn draw_rx_status<D>(
@@ -618,12 +632,37 @@ fn draw_rx_status<D>(
     );
 }
 
+/// Where things go in a band: the selected side's (60 high) or the compact
+/// other side's (32 high). Relative to the band's top; x absolute.
+struct Layout {
+    /// Frequency: right-aligned in the top right, 7-segment at `scale`.
+    freq_x: i32,
+    freq_h: i32,
+    scale: i32,
+    /// The name, left, below the status and label.
+    name_y: i32,
+    name_h: i32,
+    /// The mode line along the bottom.
+    mode_y: i32,
+    mode_h: i32,
+}
+
+fn layout(app: &app::App, i: usize) -> Layout {
+    if compact(app, i) {
+        Layout { freq_x: 86, freq_h: 18, scale: 2, name_y: ROW1_H, name_h: 10, mode_y: 22, mode_h: 10 }
+    } else {
+        Layout { freq_x: 54, freq_h: 26, scale: 3, name_y: 26, name_h: 22, mode_y: 48, mode_h: 12 }
+    }
+}
+
+/// Row 1: the channel label, top left (the RX/TX status is left of it).
 fn draw_row1<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let (bg, ink) = side_colors(app, i);
-    fill(lcd, LABEL_X, top, SCREEN_W - LABEL_X, ROW1_H, bg);
+    let l = layout(app, i);
+    fill(lcd, LABEL_X, top, l.freq_x - LABEL_X, ROW1_H, bg);
     let is_master = i == app.master_index();
     let baseline = top + FONT_6X10.baseline as i32 + 2;
 
@@ -642,84 +681,177 @@ where
     } else {
         label.write_str("VFO").ok();
     }
-    text(
-        lcd,
-        label.as_str(),
-        &FONT_6X10,
-        LABEL_X,
-        baseline,
-        ink.unwrap_or(DIM()),
-    );
-
-    if app.channel_display_mode() == ChannelDisplayMode::Frequency {
-        let name = app.side_name_str(i);
-        if app.side_is_channel_mode(i) && !name.is_empty() {
-            let name = &name[..name.len().min(12)];
-            text_right(
-                lcd,
-                name,
-                &FONT_5X8,
-                top + FONT_5X8.baseline as i32 + 3,
-                ink.unwrap_or(DIM()),
-            );
-        }
-    }
+    text(lcd, label.as_str(), &FONT_6X10, LABEL_X, baseline, ink.unwrap_or(DIM()));
 }
 
+/// Row 2: the frequency (top right) and the name (left, below the label).
 fn draw_row2<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let y = top + ROW1_H;
     let (bg, ink) = side_colors(app, i);
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW2_H, bg);
+    let l = layout(app, i);
+    fill(lcd, l.freq_x, top, SCREEN_W - l.freq_x, l.freq_h, bg);
+    // Everything left of the frequency from under the status and label down
+    // to the name's bottom.
+    fill(lcd, CONTENT_X, top + ROW1_H, l.freq_x - CONTENT_X, l.name_y + l.name_h - ROW1_H, bg);
+    if l.name_y >= l.freq_h {
+        // Below the frequency the name has the full width.
+        fill(lcd, l.freq_x, top + l.name_y, SCREEN_W - l.freq_x, l.name_h, bg);
+    }
     let is_master = i == app.master_index();
     let transmitting_here = app.is_transmitting() && is_master;
-    let baseline = y + FONT_9X18.baseline as i32 + 3;
-    let channel_mode = app.side_is_channel_mode(i);
-    let name = app.side_name_str(i);
-    let has_name = channel_mode && !name.is_empty();
+    let freq_base = top + 1 + 8 * l.scale;
     let fg = ink.unwrap_or(SLAVE());
 
-    let freq_hz = if transmitting_here {
-        app.side_tx_freq_hz(i)
-    } else {
-        app.side_freq_hz(i)
-    };
+    if !is_master && app.dtmf_dial_active() {
+        draw_dtmf_dial_input(lcd, app, top + l.name_y + FONT_6X10.baseline as i32 + 1);
+        return;
+    }
 
+    let mode = app.channel_display_mode();
     if is_master && app.freq_input_len() > 0 {
-        draw_freq_input(lcd, app, baseline, ink.unwrap_or(AMBER()));
-    } else if !is_master && app.dtmf_dial_active() {
-        draw_dtmf_dial_input(lcd, app, y + FONT_6X10.baseline as i32 + 5);
-    } else {
-        match app.channel_display_mode() {
-            ChannelDisplayMode::NameFreq if has_name => {
-                let shown = &name[..name.len().min(10)];
-                text(lcd, shown, &FONT_9X18, CONTENT_X + 3, baseline, fg);
-                let mut freq_line: TextBuf<12> = TextBuf::new();
-                put_dec(&mut freq_line, freq_hz / 1_000_000);
-                freq_line.write_str(".").ok();
-                put_0(&mut freq_line, freq_hz / 100 % 10_000, 4);
-                text_right(lcd, freq_line.as_str(), &FONT_6X10, baseline, fg);
-            }
-            ChannelDisplayMode::Name if has_name => {
-                let shown = &name[..name.len().min(16)];
-                text_right(lcd, shown, &FONT_9X18, baseline, fg);
-            }
-            _ => draw_frequency(lcd, freq_hz, baseline, fg),
+        draw_freq_input(lcd, app, freq_base, ink.unwrap_or(AMBER()), bg, l.scale);
+    } else if mode != ChannelDisplayMode::Name || !app.side_is_channel_mode(i) {
+        let freq_hz = if transmitting_here { app.side_tx_freq_hz(i) } else { app.side_freq_hz(i) };
+        draw_frequency(lcd, freq_hz, freq_base, fg, bg, l.scale);
+    }
+
+    if !shows_name(app, i) {
+        if !compact(app, i) {
+            draw_info(lcd, app, i, top, bg, ink);
         }
+        return;
+    }
+    let name = app.side_name_str(i);
+    {
+        // The large font when the name fits the space, else the medium one.
+        let room = if l.name_y >= l.freq_h { SCREEN_W - RIGHT_MARGIN } else { l.freq_x - 2 } - MARGIN;
+        let font = if l.name_h >= 18 && name.len() as i32 * BIG_W <= room { &FONT_9X18 } else { &FONT_6X10 };
+        let fits = (room / font.character_size.width as i32) as usize;
+        let baseline = top + l.name_y + (l.name_h - font.character_size.height as i32) / 2 + font.baseline as i32;
+        text(lcd, &name[..name.len().min(fits)], font, MARGIN, baseline, fg);
     }
 }
 
+fn shows_name(app: &app::App, i: usize) -> bool {
+    app.channel_display_mode() != ChannelDisplayMode::Frequency
+        && app.side_is_channel_mode(i)
+        && !app.side_name_str(i).is_empty()
+}
+
+/// Amateur and service bands by frequency (kHz), for the selected side's
+/// middle when it shows no name.
+const BANDS: [(u32, u32, &str); 9] = [
+    (88_000, 108_000, "FM BC"),
+    (108_000, 137_000, "AIR"),
+    (144_000, 148_000, "2M"),
+    (162_400, 162_551, "WX"),
+    (222_000, 225_000, "1.25M"),
+    (420_000, 450_000, "70CM"),
+    (462_550, 462_726, "GMRS"),
+    (467_550, 467_726, "GMRS"),
+    (446_000, 446_200, "PMR446"),
+];
+
+/// The selected side's middle when it shows no name: band and step on the
+/// left, the transmit frequency on the right when it differs, and the tones
+/// and offset below.
+fn draw_info<D>(lcd: &mut D, app: &app::App, i: usize, top: i32, bg: Rgb565, ink: Option<Rgb565>)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let y = top + 26;
+    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, 22, bg);
+    let dim = ink.unwrap_or(DIM());
+    let fg = ink.unwrap_or(FG());
+    let rx = app.side_freq_hz(i);
+    let khz = rx / 1000;
+    let mut line: TextBuf<24> = TextBuf::new();
+    // Later entries are wider ranges, so the first match is the narrowest.
+    if let Some(&(_, _, name)) = BANDS.iter().find(|&&(lo, hi, _)| (lo..hi).contains(&khz)) {
+        line.write_str(name).ok();
+        line.write_str(" ").ok();
+    }
+    // Step: "2.5K", "12.5K", "25K".
+    let hz = app.side_step_deci_hz(i) / 10;
+    put_dec(&mut line, hz / 1000);
+    if hz % 1000 != 0 {
+        line.write_str(".").ok();
+        let mut f = hz % 1000;
+        while f % 10 == 0 {
+            f /= 10;
+        }
+        put_dec(&mut line, f);
+    }
+    line.write_str("K").ok();
+    let base1 = y + 1 + FONT_6X10.baseline as i32;
+    text(lcd, line.as_str(), &FONT_6X10, MARGIN, base1, dim);
+
+    let tx = app.side_tx_freq_hz(i);
+    if tx != rx && app.side_offset_hz(i) != 0 {
+        let mut t: TextBuf<12> = TextBuf::new();
+        t.write_str("TX ").ok();
+        put_mhz(&mut t, tx);
+        text_right(lcd, t.as_str(), &FONT_6X10, base1, fg);
+    }
+
+    // Tones: "T 100.0", "R D754N"; and the offset, right.
+    let mut tones: TextBuf<24> = TextBuf::new();
+    for (lab, sa) in [("T", app.side_subaudio_tx(i)), ("R", app.side_subaudio_rx(i))] {
+        if sa != SubAudio::None && tones.as_str().len() > 0 {
+            tones.write_str(" ").ok();
+        }
+        match sa {
+            SubAudio::None => continue,
+            SubAudio::Ctcss(t) => {
+                tones.write_str(lab).ok();
+                tones.write_str(" ").ok();
+                put_dec(&mut tones, t as u32 / 10);
+                tones.write_str(".").ok();
+                put_dec(&mut tones, t as u32 % 10);
+            }
+            SubAudio::Dcs { code, inverted } => {
+                tones.write_str(lab).ok();
+                tones.write_str(" D").ok();
+                put_num(&mut tones, code as u32, 3, b'0', 8);
+                tones.write_str(if inverted { "I" } else { "N" }).ok();
+            }
+        }
+    }
+    let base2 = y + 13 + FONT_5X8.baseline as i32;
+    text(lcd, tones.as_str(), &FONT_5X8, MARGIN, base2, dim);
+    let off = app.side_offset_hz(i);
+    if off != 0 {
+        let mut o: TextBuf<10> = TextBuf::new();
+        o.write_str(if app.side_freq_dir(i) == 2 { "-" } else { "+" }).ok();
+        put_mhz(&mut o, off);
+        text_right(lcd, o.as_str(), &FONT_5X8, base2, dim);
+    }
+}
+
+#[inline(never)]
+fn put_mhz<const N: usize>(b: &mut TextBuf<N>, hz: u32) {
+    put_dec(b, hz / 1_000_000);
+    b.write_str(".").ok();
+    put_0(b, hz / 1000 % 1000, 3);
+}
+
+/// Row 3: the mode line, bottom left.
 fn draw_row3<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let y = top + ROW1_H + ROW2_H;
     let (bg, ink) = side_colors(app, i);
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, ROW3_H, bg);
+    let l = layout(app, i);
+    let y = top + l.mode_y;
+    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, l.mode_h, bg);
+    if !compact(app, i) && !shows_name(app, i) {
+        // Tones, offset and step show in the middle too.
+        draw_info(lcd, app, i, top, bg, ink);
+    }
     if i == app.master_index() || !app.dtmf_dial_active() {
-        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink);
+        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink, MARGIN, false);
     }
 }
 
@@ -728,7 +860,10 @@ pub(crate) fn draw_frequency<D>(
     freq_hz: u32,
     baseline_y: i32,
     color: Rgb565,
-) where
+    bg: Rgb565,
+    scale: i32,
+) -> i32
+where
     D: DrawTarget<Color = Rgb565>,
 {
     let mhz = freq_hz / 1_000_000;
@@ -741,23 +876,25 @@ pub(crate) fn draw_frequency<D>(
     let mut tail: TextBuf<4> = TextBuf::new();
     put_0(&mut tail, frac % 100, 2);
 
-    let head_w = head.as_str().len() as i32 * BIG_W;
-    let tail_w = tail.as_str().len() as i32 * SMALL_W;
-    let x = SCREEN_W - RIGHT_MARGIN - tail_w - head_w;
-
-    text(lcd, head.as_str(), &FONT_9X18, x, baseline_y, color);
-    text(
-        lcd,
-        tail.as_str(),
-        &FONT_6X10,
-        x + head_w,
-        baseline_y - FONT_9X18.baseline as i32 + FONT_6X10.baseline as i32,
-        color,
-    );
+    // The last two digits top-aligned in the corner, 2 px after the others
+    // and 2 px from the right edge: the small 7-segment size on the selected
+    // side, the 6x10 font on the compact side.
+    let head_w = super::font::seg7_width(head.as_str(), scale);
+    let top = baseline_y - 8 * scale;
+    let tail_w = if scale >= 3 { super::font::seg7_width(tail.as_str(), 2) } else { 2 * SMALL_W };
+    let x = SCREEN_W - 2 - tail_w - 2 - head_w;
+    let end = super::font::seg7(lcd, head.as_str(), x, top, scale, color, bg);
+    if scale >= 3 {
+        fill(lcd, end, top, 2, 16, bg);
+        super::font::seg7(lcd, tail.as_str(), end + 2, top, 2, color, bg);
+    } else {
+        text(lcd, tail.as_str(), &FONT_6X10, end + 2, top + FONT_6X10.baseline as i32, color);
+    }
+    x
 }
 
 /// Mid-entry VFO frequency: `"xxx.x--"`
-fn draw_freq_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565)
+fn draw_freq_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565, bg: Rgb565, scale: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -773,15 +910,8 @@ where
             buf.write_str("-").ok();
         }
     }
-    let w = buf.as_str().len() as i32 * BIG_W;
-    text(
-        lcd,
-        buf.as_str(),
-        &FONT_9X18,
-        SCREEN_W - RIGHT_MARGIN - w,
-        baseline_y,
-        color,
-    );
+    let w = super::font::seg7_width(buf.as_str(), scale);
+    super::font::seg7(lcd, buf.as_str(), SCREEN_W - RIGHT_MARGIN - w, baseline_y - 8 * scale, scale, color, bg);
 }
 
 fn draw_channel_number_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565)
@@ -840,11 +970,13 @@ fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
     }
 }
 
-fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>)
+/// `short`: leave out FM (the usual mode) to fit the compact band's row.
+fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>, x0: i32, short: bool)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let modulation = match app.side_modulation(i) {
+        Modulation::Fm if short => "",
         Modulation::Fm => "FM",
         Modulation::Am => "AM",
         Modulation::Usb => "USB",
@@ -880,7 +1012,7 @@ where
         (if app.side_reversed(i) { "R" } else { "" }, ALERT()),
     ];
 
-    let mut x = MARGIN;
+    let mut x = x0;
     for (field, color) in fields {
         if field.is_empty() {
             continue;
@@ -907,13 +1039,8 @@ fn dtmf_char(v: u8) -> char {
 
 // bottom meter
 
-const SEG_PITCH: i32 = 5;
-const SEG_W: i32 = 4;
-const SEG_MAX_H: i32 = 10;
-const S_METER_SEGS: u8 = 13;
+use rx_meter::{SEG_PITCH, SEG_W, SEGS as S_METER_SEGS, BAR_X as S_METER_BAR_X};
 const MIC_BAR_SEGS: u8 = 18;
-const S_METER_BAR_X: i32 =
-    SCREEN_W - RIGHT_MARGIN - S_METER_SEGS as i32 * SEG_PITCH + 1;
 const MIC_BAR_X: i32 = MARGIN + 22;
 
 /// Segment `i` of a `total`-segment bar, coloured from the theme's meter
@@ -922,7 +1049,7 @@ fn draw_seg<D>(lcd: &mut D, x: i32, base_y: i32, i: u8, total: u8)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let h = (i as i32 + 1).min(SEG_MAX_H);
+    let h = rx_meter::seg_h(i);
     let color = theme::meter(i as usize * 13 / total as usize);
     fill(
         lcd,
@@ -947,7 +1074,7 @@ fn draw_bar<D>(
         if i < level {
             draw_seg(lcd, x, base_y, i, total);
         } else {
-            let h = (i as i32 + 1).min(SEG_MAX_H);
+            let h = rx_meter::seg_h(i);
             fill(
                 lcd,
                 x + i as i32 * SEG_PITCH,
@@ -991,7 +1118,7 @@ fn meter_state(app: &app::App) -> MeterState {
         match app.last_signal_peak() {
             Some((side, dbm)) => MeterState {
                 tx: false,
-                level: app::s_meter_level_of(dbm),
+                level: rx_meter::level_of(dbm),
                 live: false,
                 dbm: Some(dbm),
                 s_number: 0,
@@ -1011,7 +1138,9 @@ fn meter_state(app: &app::App) -> MeterState {
     }
 }
 
-fn draw_meter<D>(
+/// The receive meter (or, while transmitting, the mic bar) at the bottom of
+/// the screen; the scan screen shows it too.
+pub(crate) fn draw_meter<D>(
     lcd: &mut D,
     app: &app::App,
     last: &mut Option<MeterState>,
@@ -1045,8 +1174,8 @@ fn draw_meter<D>(
     if mode_changed {
         fill(lcd, 0, METER_TOP, SCREEN_W, METER_H, BG());
     }
-    let base_y = METER_TOP + METER_H - 2;
-    let baseline = METER_TOP + FONT_5X8.baseline as i32 + 3;
+    let base_y = rx_meter::BASE_Y;
+    let baseline = rx_meter::TEXT_TOP + FONT_5X8.baseline as i32;
 
     if state.tx {
         if text_changed {
@@ -1067,37 +1196,11 @@ fn draw_meter<D>(
 
     if text_changed {
         fill(lcd, 0, METER_TOP, S_METER_BAR_X - 3, METER_H, BG());
-        let mut line: TextBuf<20> = TextBuf::new();
-        if !state.live {
-            line.write_str("LAST ").ok();
-        }
-        if let Some(side) = state.side {
-            line.write_str(if side == 0 { "A " } else { "B " }).ok();
-        }
-        match state.dbm {
-            None => {
-                line.write_str("--").ok();
-            }
-            Some(dbm) => {
-                if dbm < 0 {
-                    line.write_str("-").ok();
-                }
-                put_dec(&mut line, dbm.unsigned_abs());
-                line.write_str("dBm").ok();
-                if state.live {
-                    if state.over_s9 > 0 {
-                        line.write_str(" +").ok();
-                        put_dec(&mut line, state.over_s9 as u32);
-                    } else {
-                        line.write_str(" S").ok();
-                        put_dec(&mut line, state.s_number as u32);
-                    }
-                }
-            }
-        }
+        let mut line = [0u8; 20];
+        let n = rx_meter::label(&mut line, state.dbm, state.live, state.side);
         text(
             lcd,
-            line.as_str(),
+            super::ascii_str(&line[..n]),
             &FONT_5X8,
             MARGIN,
             baseline,

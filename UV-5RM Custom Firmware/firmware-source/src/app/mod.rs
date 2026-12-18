@@ -58,22 +58,10 @@ pub fn rssi_raw_to_dbm(raw: u16) -> i32 {
     raw as i32 - RSSI_DBM_BASE as i32
 }
 
-pub fn s_meter_level_of(dbm: i32) -> u8 {
-    let pos = (-dbm).clamp(53, 141);
-    if pos >= 93 {
-        map(pos, 141, 93, 1, 9).clamp(1, 9) as u8
-    } else {
-        (9 + map(pos, 93, 53, 0, 4).clamp(0, 4)) as u8
-    }
-}
-
-pub fn s_meter_s_number_of(dbm: i32) -> u8 {
-    map((-dbm).clamp(53, 141), 141, 93, 1, 9).clamp(1, 9) as u8
-}
-
-pub fn s_meter_over_s9_of(dbm: i32) -> i32 {
-    (93 - (-dbm).clamp(53, 141)).max(0)
-}
+pub use crate::ui::rx_meter::{
+    level_of as s_meter_level_of, over_s9_of as s_meter_over_s9_of,
+    s_number_of as s_meter_s_number_of,
+};
 
 pub const BATTERY_CAL_REFERENCE_CV: u16 = 760;
 
@@ -951,6 +939,9 @@ impl<'a> App<'a> {
     /// Repeater shift direction: 0 = off/simplex, 1 = `+`, 2 = `-`.
     pub fn side_freq_dir(&self, index: usize) -> u8 {
         self.sides[index].shift_dir_offset().0
+    }
+    pub fn side_step_deci_hz(&self, index: usize) -> u32 {
+        self.sides[index].step_deci_hz()
     }
     pub fn side_offset_hz(&self, index: usize) -> u32 {
         self.sides[index].shift_dir_offset().1

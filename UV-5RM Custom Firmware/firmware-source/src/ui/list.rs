@@ -215,7 +215,7 @@ fn draw_full<D>(
     );
 }
 
-fn draw_title<D>(lcd: &mut D, title: &str)
+pub(crate) fn draw_title<D>(lcd: &mut D, title: &str)
 where
     D: DrawTarget<Color = Rgb565>,
 {

@@ -604,6 +604,7 @@ extern "C" fn api_draw_text(
     let fg = themed(fg);
     let bg = themed(bg);
     match font {
+        4 | 5 => crate::ui::font::seg7(lcd, s, x as i32, y as i32, if font == 5 { 4 } else { 2 }, fg, bg) as u16,
         2 => draw_text_with_font(lcd, s, x, y, &FONT_9X18, fg, bg),
         1 => draw_text_with_font(lcd, s, x, y, &FONT_6X10, fg, bg),
         _ => draw_text_with_font(lcd, s, x, y, &FONT_5X8, fg, bg),

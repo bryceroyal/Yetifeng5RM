@@ -57,6 +57,10 @@ pub fn meter(i: usize) -> Rgb565 {
 /// The colour to draw for a value an app asked for: role values become the
 /// theme's colours, anything else is drawn as asked.
 pub fn remap(v: u16) -> u16 {
+    let m = v.wrapping_sub(METER_KEY) as usize;
+    if m < METER_SEGMENTS {
+        return role(ROLE_METER + m);
+    }
     match KEYS.iter().position(|&k| k == v) {
         Some(i) => role(i),
         None => v,
