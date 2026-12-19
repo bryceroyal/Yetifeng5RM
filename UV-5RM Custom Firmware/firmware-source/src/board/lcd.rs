@@ -81,6 +81,12 @@ pub fn set_lcd_backlight(_gpioa: &pac::Gpioa, on: bool) {
     tmr14().c1dt().write(|w| unsafe { w.c1dt().bits(d) });
 }
 
+/// The backlight at `level`/256 of the BRIGHT setting, for fading it out.
+pub fn set_lcd_backlight_scaled(level: u16) {
+    let d = (unsafe { BL_DUTY } as u32 * level as u32 / 256) as u16;
+    tmr14().c1dt().write(|w| unsafe { w.c1dt().bits(d) });
+}
+
 /// BRIGHT setting: 1..=8; anything else is full brightness. Takes effect
 /// at once if the backlight is on.
 pub fn set_lcd_brightness(level: u8) {

@@ -83,7 +83,7 @@ pub(super) struct Cache {
     structural: Option<Snapshot>,
     battery: Option<(u8, u16)>,
     rx_status: [Option<RxStatusState>; 2],
-    tx_elapsed: Option<u32>,
+    timer: Option<(bool, u32)>,
     meter: Option<MeterState>,
 }
 
@@ -93,7 +93,7 @@ impl Cache {
             structural: None,
             battery: None,
             rx_status: [None, None],
-            tx_elapsed: None,
+            timer: None,
             meter: None,
         }
     }
@@ -304,16 +304,18 @@ where
     } else if !overlay_active {
         let prev = cache.structural.as_ref().unwrap(); // Some, since !first_frame here
 
-        let tx_state_changed = prev.is_transmitting != snap.is_transmitting;
         let master_changed = prev.master_index != snap.master_index;
 
         if prev.flags() != snap.flags() {
             draw_flags(lcd, app);
         }
-        if snap.is_transmitting {
-            draw_tx_timer(lcd, app, &mut cache.tx_elapsed, tx_state_changed);
-        } else if tx_state_changed {
-            cache.tx_elapsed = None;
+        // The TX or RX timer in the status corner, once a second.
+        let timer = app.talk_timer();
+        if timer != cache.timer {
+            cache.timer = timer;
+            if prev.flags() == snap.flags() {
+                draw_flags(lcd, app);
+            }
         }
 
         for i in 0..2usize {
@@ -442,8 +444,8 @@ where
     let baseline = FONT_5X8.baseline as i32 + 2;
     let mut x = 4;
 
-    if app.is_transmitting() {
-        render_tx_timer(lcd, app);
+    if let Some((tx, secs)) = app.talk_timer() {
+        render_timer(lcd, secs, if tx { ALERT() } else { ACCENT() });
         x += 5 * SMALL_W + 5;
     } else {
         for (on, label, color) in [
@@ -474,11 +476,11 @@ where
     );
 }
 
-fn render_tx_timer<D>(lcd: &mut D, app: &app::App)
+fn render_timer<D>(lcd: &mut D, secs: u32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let secs = app.tx_elapsed_seconds();
+    let secs = secs.min(99 * 60 + 59);
     let mut buf: TextBuf<8> = TextBuf::new();
     put_0(&mut buf, (secs / 60) as u32, 2);
     buf.write_str(":").ok();
@@ -489,24 +491,8 @@ where
         &FONT_6X10,
         4,
         FONT_6X10.baseline as i32 + 2,
-        ALERT(),
+        color,
     );
-}
-
-fn draw_tx_timer<D>(
-    lcd: &mut D,
-    app: &app::App,
-    last: &mut Option<u32>,
-    force: bool,
-) where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let secs = app.tx_elapsed_seconds();
-    if !force && *last == Some(secs) {
-        return;
-    }
-    *last = Some(secs);
-    draw_flags(lcd, app);
 }
 
 fn draw_battery<D>(
@@ -521,38 +507,43 @@ fn draw_battery<D>(
     if !force && *last == Some(state) {
         return;
     }
-    *last = Some(state);
     let (bars, cv) = state;
-
     let icon_x = SCREEN_W - RIGHT_MARGIN - icons::BATTERY_W;
-    fill(
-        lcd,
-        FLAGS_W,
-        0,
-        SCREEN_W - FLAGS_W,
-        STATUS_HEIGHT,
-        STATUS_BG(),
-    );
-
     let mut volts: TextBuf<8> = TextBuf::new();
     put_dec(&mut volts, (cv / 100) as u32);
     volts.write_str(".").ok();
     put_0(&mut volts, (cv % 100) as u32, 2);
     volts.write_str("V").ok();
     let volts = volts.as_str();
-    text(
-        lcd,
-        volts,
-        &FONT_5X8,
-        icon_x - 4 - volts.len() as i32 * TINY_W,
-        FONT_5X8.baseline as i32 + 2,
-        GRAY(),
-    );
-    let charge = match bars {
-        0 | 1 => ALERT(),
-        _ => PGREEN(),
-    };
-    icons::draw_battery(lcd, icon_x, 1, bars, DIM(), charge);
+    // A change in width (10.00V) or a forced redraw clears the strip; else
+    // only what changed is drawn over, in place, so nothing flickers.
+    let (old_bars, old_cv) = last.unwrap_or((u8::MAX, u16::MAX));
+    let full = force || last.is_none() || (old_cv >= 1000) != (cv >= 1000);
+    if full {
+        fill(lcd, FLAGS_W, 0, SCREEN_W - FLAGS_W, STATUS_HEIGHT, STATUS_BG());
+    }
+    *last = Some(state);
+    if full || old_cv != cv {
+        super::font::text(
+            lcd,
+            volts,
+            icon_x - 4 - volts.len() as i32 * TINY_W,
+            FONT_5X8.baseline as i32 + 2,
+            &FONT_5X8,
+            GRAY(),
+            Some(STATUS_BG()),
+        );
+    }
+    if full || old_bars != bars {
+        if !full {
+            fill(lcd, icon_x, 0, icons::BATTERY_W, STATUS_HEIGHT, STATUS_BG());
+        }
+        let charge = match bars {
+            0 | 1 => ALERT(),
+            _ => PGREEN(),
+        };
+        icons::draw_battery(lcd, icon_x, 1, bars, DIM(), charge);
+    }
 }
 
 // bands
@@ -986,6 +977,7 @@ where
         Power::Low => "LOW",
         Power::Mid => "MID",
         Power::High => "HIGH",
+        Power::VeryLow => "VLOW",
     };
     let dir = if app.side_offset_hz(i) == 0 {
         ""

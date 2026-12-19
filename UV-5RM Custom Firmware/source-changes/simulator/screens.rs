@@ -76,6 +76,7 @@ pub mod app {
         pub fn s_meter_over_s9_dbm(&self) -> i32 { crate::ui::rx_meter::over_s9_of(self.rssi_dbm()) }
         pub fn s_meter_s_number(&self) -> u8 { crate::ui::rx_meter::s_number_of(self.rssi_dbm()) }
         pub fn tx_elapsed_seconds(&self) -> u32 { 12 }
+        pub fn talk_timer(&self) -> Option<(bool, u32)> { if self.is_transmitting() { Some((true, 12)) } else if self.audio_open() { Some((false, 75)) } else { None } }
         pub fn tx_prohibited(&self) -> bool { false }
         pub fn vox_enabled(&self) -> bool { self.busy }
         pub fn watching_index(&self) -> usize { self.b_selected as usize }
@@ -93,7 +94,7 @@ pub mod app {
 pub mod device {
     pub mod radio {
         #[derive(Clone, Copy, PartialEq, Eq)]
-        pub enum Power { Low, Mid, High }
+        pub enum Power { Low, Mid, High, VeryLow }
 
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub enum Modulation { Fm, Am, Usb, Cw, Cwf }

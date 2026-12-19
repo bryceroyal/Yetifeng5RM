@@ -47,7 +47,24 @@ const DTMF_DIAL_MAX_DIGITS: usize = 16;
 
 const POWER_SAVE_IDLE_TICKS: u16 = 1000;
 const POWER_SAVE_AWAKE_TICKS: u16 = 10;
-const POWER_SAVE_SLEEP_TICKS_PER_LEVEL: u16 = 10;
+/// Battery readings: once a second idle, every 20 ms while transmitting, and
+/// a half-second pause after a transmission for the cells to recover.
+const BATTERY_IDLE_TICKS: u8 = 100;
+const BATTERY_TX_TICKS: u8 = 2;
+const BATTERY_RECOVER_TICKS: u8 = 50;
+/// Idle, the shown voltage changes only when the average moves this much.
+const BATTERY_HYST_CV: u16 = 2;
+/// Each wake first takes a quick look: if the signal level is clearly below
+/// the squelch after this long, it goes straight back to sleep instead of
+/// staying up the full `POWER_SAVE_AWAKE_TICKS`.
+const POWER_SAVE_QUICK_TICKS: u16 = 3;
+/// How far below the squelch's close threshold still counts as "maybe a
+/// signal" for the quick look; generous, since a miss costs a whole sleep.
+const POWER_SAVE_QUICK_MARGIN: u16 = 10;
+/// Longest sleep per SAVE level, in 10 ms ticks: 100 ms to 1.6 s.
+const POWER_SAVE_SLEEP_TICKS: [u16; 7] = [0, 10, 20, 30, 40, 80, 160];
+/// With the backlight always on, the sleep reaches its longest after this.
+const POWER_SAVE_RAMP_DEFAULT_TICKS: u16 = 3000;
 
 const BACKLIGHT_STEP_TICKS: u16 = 500;
 
@@ -135,6 +152,8 @@ pub struct App<'a> {
     dual_standby: bool,
     dual_hold_ticks: u16,
     tot_ticks: u16,
+    /// 10 ms ticks the audio has been open, for the RX timer.
+    rx_ticks: u32,
 
     key_idle_ticks: u16,
     vox_det_dly: u8,
@@ -157,8 +176,18 @@ pub struct App<'a> {
 
     battery_cal: [u8; addr::DEV_BATT_LEN],
     battery_bars: u8,
-    battery_samples: [u16; 4],
+    battery_samples: [u16; 8],
     battery_sample_idx: usize,
+    /// The reading on screen, after averaging and the dead band.
+    battery_shown: u16,
+    /// The latest average, before the dead band.
+    battery_avg: u16,
+    /// 10 ms ticks until the next reading.
+    battery_tick: u8,
+    /// 0: the next reading restarts the average.
+    battery_fill: u8,
+    /// Whether the readings are the fast transmit ones.
+    battery_tx: bool,
 
     rssi_raw: u8,
     mic_level: u8,
@@ -167,6 +196,10 @@ pub struct App<'a> {
 
     power_save: bool,
     ps_asleep: bool,
+    /// The current wake is still the quick look.
+    ps_quick: bool,
+    /// Ticks since the last key press or signal, for the sleep ramp.
+    ps_quiet_ticks: u16,
     ps_idle_ticks: u16,
     ps_cycle_ticks: u16,
 
@@ -347,6 +380,7 @@ impl<'a> App<'a> {
             dual_standby: settings.dual_standby,
             dual_hold_ticks: DUAL_STANDBY_HOLD_TICKS,
             tot_ticks: 0,
+            rx_ticks: 0,
             key_idle_ticks: 0,
             vox_det_dly: 0,
             vox_work_dly: 0,
@@ -358,8 +392,13 @@ impl<'a> App<'a> {
             dtmf_dial: None,
             battery_cal,
             battery_bars: 4,
-            battery_samples: [0; 4],
+            battery_samples: [0; 8],
             battery_sample_idx: 0,
+            battery_shown: 0,
+            battery_avg: 0,
+            battery_tick: 0,
+            battery_fill: 0,
+            battery_tx: false,
             rssi_raw: 0,
             mic_level: 0,
             channel_display_mode: channel_display_mode_from_u8(
@@ -367,6 +406,8 @@ impl<'a> App<'a> {
             ),
             power_save: false,
             ps_asleep: false,
+            ps_quick: false,
+            ps_quiet_ticks: 0,
             ps_idle_ticks: POWER_SAVE_IDLE_TICKS,
             ps_cycle_ticks: 0,
             bl_idle_ticks: settings.backlight_time as u16
@@ -501,6 +542,26 @@ impl<'a> App<'a> {
         self.power_save = false;
         self.ps_idle_ticks = POWER_SAVE_IDLE_TICKS;
         self.ps_cycle_ticks = 0;
+        self.ps_quiet_ticks = 0;
+    }
+
+    /// This sleep's length: it ramps from the shortest (100 ms) when power
+    /// save starts to the SAVE level's longest by the time the backlight
+    /// goes out, so a busy channel stays responsive and a quiet one sips.
+    fn power_save_sleep_ticks(&self) -> u16 {
+        let level = (self.settings.save_level as usize).min(POWER_SAVE_SLEEP_TICKS.len() - 1);
+        let max = POWER_SAVE_SLEEP_TICKS[level] as u32;
+        let min = (POWER_SAVE_SLEEP_TICKS[1] as u32).min(max);
+        let end = match self.settings.backlight_time as u32 * BACKLIGHT_STEP_TICKS as u32 {
+            0 => POWER_SAVE_RAMP_DEFAULT_TICKS as u32,
+            t => t,
+        };
+        let start = POWER_SAVE_IDLE_TICKS as u32;
+        let q = self.ps_quiet_ticks as u32;
+        if end <= start || q >= end {
+            return max as u16;
+        }
+        (min + (max - min) * q.saturating_sub(start) / (end - start)) as u16
     }
 
     fn reset_power_save(&mut self, syst: &mut SYST) {
@@ -528,9 +589,11 @@ impl<'a> App<'a> {
             self.power_save = false;
             self.ps_idle_ticks = POWER_SAVE_IDLE_TICKS;
             self.ps_cycle_ticks = 0;
+            self.ps_quiet_ticks = 0;
             return;
         }
 
+        self.ps_quiet_ticks = self.ps_quiet_ticks.saturating_add(1);
         if self.ps_idle_ticks > 0 {
             self.ps_idle_ticks -= 1;
             return;
@@ -545,7 +608,15 @@ impl<'a> App<'a> {
         if self.ps_asleep {
             self.radio.enter_rx(syst);
             self.ps_asleep = false;
-            self.ps_cycle_ticks = POWER_SAVE_AWAKE_TICKS;
+            self.ps_quick = true;
+            self.ps_cycle_ticks = POWER_SAVE_QUICK_TICKS;
+        } else if self.ps_quick
+            && self.radio.rssi_maybe_signal(syst, POWER_SAVE_QUICK_MARGIN)
+        {
+            // Something near the squelch: stay up the full window so the
+            // debounced squelch can open on it.
+            self.ps_quick = false;
+            self.ps_cycle_ticks = POWER_SAVE_AWAKE_TICKS - POWER_SAVE_QUICK_TICKS;
         } else {
             // About to sleep: if dual-standby is on, hand the *next* wake
             // to the other side. Only the cached config is pushed here,
@@ -557,8 +628,7 @@ impl<'a> App<'a> {
             }
             self.radio.rf_sleep(syst);
             self.ps_asleep = true;
-            self.ps_cycle_ticks = self.settings.save_level as u16
-                * POWER_SAVE_SLEEP_TICKS_PER_LEVEL;
+            self.ps_cycle_ticks = self.power_save_sleep_ticks();
         }
     }
 
@@ -571,10 +641,24 @@ impl<'a> App<'a> {
     pub fn poll_backlight(&mut self) {
         if self.radio.audio_is_open() {
             self.note_backlight_activity();
+            self.rx_ticks = self.rx_ticks.saturating_add(1);
+        } else {
+            self.rx_ticks = 0;
         }
         if self.bl_idle_ticks > 0 {
             self.bl_idle_ticks -= 1;
         }
+    }
+
+    /// Ticks into the switch-off effect, during the backlight's last
+    /// `ui::crt::TICKS`; never while transmitting or with the light always on.
+    pub fn backlight_fade(&self) -> Option<u16> {
+        let t = crate::ui::crt::TICKS;
+        (!self.transmitting
+            && self.settings.backlight_time != 0
+            && self.bl_idle_ticks > 0
+            && self.bl_idle_ticks <= t)
+            .then(|| t - self.bl_idle_ticks)
     }
 
     pub fn backlight_should_be_on(&self) -> bool {
@@ -748,14 +832,57 @@ impl<'a> App<'a> {
     }
 
     // battery
+    /// Called every 10 ms. Idle, the battery is read once a second and shown
+    /// as the average of the last 8 readings, changing only when it moves by
+    /// `BATTERY_HYST_CV`: a steady display. While transmitting it's read every
+    /// 20 ms and shown as the average of the last 4, so the voltage sag under
+    /// load shows live. Switching between the two starts the average afresh.
     pub fn poll_battery(&mut self) {
+        let tx = self.transmitting;
+        if tx != self.battery_tx {
+            self.battery_tx = tx;
+            self.battery_fill = 0;
+            // After a transmission, let the cells recover briefly first.
+            self.battery_tick = if tx { 0 } else { BATTERY_RECOVER_TICKS };
+        }
+        if self.battery_tick > 0 {
+            self.battery_tick -= 1;
+            return;
+        }
+        self.battery_tick = if tx { BATTERY_TX_TICKS } else { BATTERY_IDLE_TICKS };
         let raw12 = self.radio.read_battery_raw();
+        if self.battery_fill == 0 {
+            self.battery_samples = [raw12; 8];
+        } else {
+            self.battery_samples[self.battery_sample_idx] = raw12;
+        }
+        self.battery_sample_idx = (self.battery_sample_idx + 1) & 7;
+        let n = if tx { 4 } else { 8 };
+        let mut sum = 0u32;
+        for k in 1..=n {
+            sum += self.battery_samples[(self.battery_sample_idx + 8 - k) & 7] as u32;
+        }
+        let avg = (sum / n as u32) as u16;
+        self.battery_avg = avg;
+        let moved = self.raw_to_cv(avg).abs_diff(self.raw_to_cv(self.battery_shown));
+        if tx || self.battery_fill == 0 || moved >= BATTERY_HYST_CV {
+            self.set_battery_shown(avg);
+        }
+        self.battery_fill = 1;
+    }
 
-        // Ring buffer write
-        self.battery_samples[self.battery_sample_idx] = raw12;
-        self.battery_sample_idx = (self.battery_sample_idx + 1) & 3; // wrap at 4
+    pub fn init_battery_samples(&mut self) {
+        let raw12 = self.radio.read_battery_raw();
+        self.battery_samples = [raw12; 8];
+        self.battery_sample_idx = 0;
+        self.battery_fill = 1;
+        self.battery_tick = BATTERY_IDLE_TICKS;
+        self.battery_avg = raw12;
+        self.set_battery_shown(raw12);
+    }
 
-        // Bars still use the instantaneous 8-bit sample for responsiveness
+    fn set_battery_shown(&mut self, raw12: u16) {
+        self.battery_shown = raw12;
         let raw = (raw12 >> 4) as u8;
         let t = &self.battery_cal;
         self.battery_bars = if raw > t[5] {
@@ -771,29 +898,15 @@ impl<'a> App<'a> {
         };
     }
 
-    pub fn init_battery_samples(&mut self) {
-        for i in 0..4 {
-            self.battery_samples[i] = self.radio.read_battery_raw();
-        }
-        self.battery_sample_idx = 0;
-        let raw = (self.battery_samples[3] >> 4) as u8;
-        let t = &self.battery_cal;
-        self.battery_bars = if raw > t[5] {
-            4
-        } else if raw > t[4] {
-            3
-        } else if raw > t[3] {
-            2
-        } else if raw > t[2] {
-            1
-        } else {
-            0
-        };
+    fn raw_to_cv(&self, raw12: u16) -> u16 {
+        (raw12 as u32 * BATTERY_CAL_REFERENCE_CV as u32
+            / self.settings.battery_cal_raw.max(1) as u32) as u16
     }
 
+    /// The averaged battery reading, raw 12-bit, without the display's dead
+    /// band (SETTINGS calibrates against it).
     pub fn battery_raw12_avg(&self) -> u16 {
-        let sum: u32 = self.battery_samples.iter().map(|&v| v as u32).sum();
-        (sum / 4) as u16
+        self.battery_avg
     }
 
     pub fn battery_bars(&self) -> u8 {
@@ -801,8 +914,7 @@ impl<'a> App<'a> {
     }
 
     pub fn battery_voltage_cv(&self) -> u16 {
-        (self.battery_raw12_avg() as u32 * BATTERY_CAL_REFERENCE_CV as u32
-            / self.settings.battery_cal_raw.max(1) as u32) as u16
+        self.raw_to_cv(self.battery_shown)
     }
 
     pub fn set_rssi_raw(&mut self, val: u8) {
@@ -1021,6 +1133,18 @@ impl<'a> App<'a> {
     pub fn power_save_active(&self) -> bool {
         self.power_save
     }
+    /// The status corner's timer: how long the current transmission (true)
+    /// or reception (false) has lasted, in seconds; None when neither.
+    pub fn talk_timer(&self) -> Option<(bool, u32)> {
+        if self.transmitting {
+            Some((true, self.tx_elapsed_seconds()))
+        } else if self.rx_ticks > 0 {
+            Some((false, self.rx_ticks / 100))
+        } else {
+            None
+        }
+    }
+
     pub fn tx_elapsed_seconds(&self) -> u32 {
         self.tot_ticks as u32 / TICKS_PER_SECOND as u32
     }

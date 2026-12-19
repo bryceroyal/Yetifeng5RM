@@ -596,7 +596,7 @@ impl Settings {
             rtone: buf[12].min(3),
             scan_mode: buf[13].min(2),
             rit_offset: (buf[14] as i8).clamp(-127, 127),
-            save_level: buf[15].min(4),
+            save_level: buf[15].min(6),
             backlight_time: buf[16].min(4),
             channel_display_mode: buf[17].min(2),
             ani_tx: buf[18] != 0,

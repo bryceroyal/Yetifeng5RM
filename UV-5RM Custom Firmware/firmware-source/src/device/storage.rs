@@ -108,7 +108,7 @@ impl<'a> Storage<'a> {
         let base = match power {
             Power::High => addr::PA_TABLE_BASE_HIGH,
             Power::Mid => addr::PA_TABLE_BASE_MID,
-            Power::Low => addr::PA_TABLE_BASE_LOW,
+            Power::Low | Power::VeryLow => addr::PA_TABLE_BASE_LOW,
         };
         let mhz = freq_hz / 1_000_000;
         if freq_hz >= 400_000_000 {
