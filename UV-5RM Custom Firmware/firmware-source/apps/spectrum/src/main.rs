@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use bf5rh_abi::{Api, AppEvent, AppResult};
+use bf5rh_abi::{Api, AppEvent, AppResult, FreqEntry, MeterCache, ENTRY_CANCEL, ENTRY_DONE, ENTRY_IGNORED};
 
 const KIND_SINGLE: u8 = 2;
 const KIND_REPEAT: u8 = 4;
@@ -135,8 +135,11 @@ struct State {
     listen_inhibit: bool,
 
     entering_freq: bool,
-    input: [u8; FREQ_INPUT_DIGITS],
-    input_len: usize,
+    input: FreqEntry,
+    meter: MeterCache,
+    /// What the bottom block shows: 0 the two status lines, 1 the meter
+    /// (listening), 2 the frequency being typed.
+    bottom: u8,
 
     trace_y: [u8; SCREEN_W],
     peak_y: [u8; SCREEN_W],
@@ -184,8 +187,9 @@ static mut STATE: State = State {
     listen_start_100us: 0,
     listen_inhibit: false,
     entering_freq: false,
-    input: [0; FREQ_INPUT_DIGITS],
-    input_len: 0,
+    input: FreqEntry::new(FREQ_INPUT_DIGITS as u8, 3),
+    meter: MeterCache::new(),
+    bottom: 0,
     trace_y: [GRAPH_BOTTOM as u8; SCREEN_W],
     peak_y: [GRAPH_BOTTOM as u8; SCREEN_W],
     wf_head: 0,
@@ -400,7 +404,7 @@ fn enter(api: &Api) -> AppResult {
     st.listening = false;
     st.listen_inhibit = false;
     st.entering_freq = false;
-    st.input_len = 0;
+    st.input.clear();
     st.trace_y = [GRAPH_BOTTOM as u8; SCREEN_W];
     st.centre_window(centre);
     st.relaunch();
@@ -602,7 +606,7 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
         }
         5 => {
             st.entering_freq = true;
-            st.input_len = 0;
+            st.input.clear();
             st.dirty = true;
         }
         0 => change_dwell(st, true),
@@ -708,42 +712,24 @@ fn freq_input_key(api: &Api, st: &mut State, id: u8, kind: u8) -> AppResult {
     if kind != KIND_SINGLE {
         return AppResult::Continue;
     }
-    if id <= 9 {
-        if st.input_len < FREQ_INPUT_DIGITS {
-            st.input[st.input_len] = id;
-            st.input_len += 1;
-        }
-        st.dirty = true;
-        if st.input_len == FREQ_INPUT_DIGITS {
-            commit_freq(api, st);
-        }
-        return AppResult::Continue;
-    }
-    match id {
-        KEY_MENU => commit_freq(api, st),
-        KEY_EXIT => {
-            if st.input_len > 0 {
-                st.input_len = 0;
-            } else {
-                st.entering_freq = false;
-            }
+    match st.input.key(id) {
+        ENTRY_DONE => commit_freq(api, st),
+        ENTRY_CANCEL => {
+            st.entering_freq = false;
             st.dirty = true;
         }
-        _ => {}
+        ENTRY_IGNORED if id == KEY_MENU => commit_freq(api, st),
+        ENTRY_IGNORED => {}
+        _ => st.dirty = true,
     }
     AppResult::Continue
 }
 
 fn commit_freq(api: &Api, st: &mut State) {
-    if st.input_len > 0 {
-        let mut khz: u32 = 0;
-        for i in 0..FREQ_INPUT_DIGITS {
-            let d = if i < st.input_len { st.input[i] } else { 0 };
-            khz = khz * 10 + d as u32;
-        }
-        st.centre_window(khz * 1000);
+    if !st.input.is_empty() {
+        st.centre_window(st.input.hz(0));
     }
-    st.input_len = 0;
+    st.input.clear();
     st.entering_freq = false;
     st.relaunch();
     st.full_redraw = true;
@@ -921,6 +907,7 @@ fn draw(api: &Api) -> AppResult {
     if st.full_redraw {
         (api.fill_rect)(0, 0, SCREEN_W as u16, 128, BLACK);
         st.full_redraw = false;
+        st.bottom = 0;
     }
 
     recompute_trace(st);
@@ -948,29 +935,32 @@ fn draw_header(api: &Api, st: &State) {
     text(api, SCREEN_W as i16 - w, HEADER_Y, &right, WHITE);
 }
 
-fn draw_status(api: &Api, st: &State) {
+/// The bottom block under the waterfall: two status lines, or the meter
+/// with one line, or the frequency being typed.
+const BOTTOM_Y: i16 = WF_TOP + WF_H as i16;
+
+fn draw_status(api: &Api, st: &mut State) {
+    let mode = if st.entering_freq { 2 } else if st.listening { 1 } else { 0 };
+    if mode != st.bottom {
+        (api.fill_rect)(0, BOTTOM_Y, SCREEN_W as u16, 128 - BOTTOM_Y as u16, BLACK);
+        st.bottom = mode;
+        st.meter.drawn = false;
+    }
     let mut line1 = Buf::new();
     if st.entering_freq {
-        line1.s(b"F ");
-        for i in 0..FREQ_INPUT_DIGITS {
-            if i == 3 {
-                line1.ch(b'.');
-            }
-            line1.ch(if i < st.input_len {
-                b'0' + st.input[i]
-            } else {
-                b'-'
-            });
-        }
-        line1.s(b" MHz");
-        text_line(api, LINE1_Y, &line1, MARKER);
+        (api.fill_rect)(0, LINE1_Y, SCREEN_W as u16, 128 - LINE1_Y as u16, BLACK);
+        (api.draw_text)(0, LINE1_Y + 5, b"FREQ".as_ptr(), 4, MARKER, BLACK, F5);
+        let right = (api.entry_draw)(&st.input, 26, LINE1_Y, 2, 0, MARKER, BLACK);
+        (api.draw_text)(right + 3, LINE1_Y + 8, b"MHz".as_ptr(), 3, GRAY, BLACK, F5);
+        return;
     } else if st.listening {
+        // The main screen's meter, and the frequency below it.
+        let dbm = rssi_to_dbm(st.listen_rssi) as i16;
+        (api.draw_meter)(&mut st.meter, BOTTOM_Y, dbm, 0);
         line1.s(b"RX ");
         line1.freq(api, st.freq_at(st.listen_bin));
-        line1.ch(b' ');
-        line1.i(api, rssi_to_dbm(st.listen_rssi));
-        line1.s(b"dBm");
-        text_line(api, LINE1_Y, &line1, TRACE);
+        text_line(api, LINE2_Y, &line1, TRACE);
+        return;
     } else if st.peak_valid {
         line1.s(b"P ");
         line1.freq(api, st.freq_at(st.peak_bin));

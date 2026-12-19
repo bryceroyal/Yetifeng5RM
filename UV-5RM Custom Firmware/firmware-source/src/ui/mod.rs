@@ -11,7 +11,7 @@ mod scan;
 /// The receive meter's layout and maths, shared with the FM app.
 #[path = "../../rx_meter.rs"]
 pub(crate) mod rx_meter;
-mod standby;
+pub(crate) mod standby;
 
 pub(crate) use list::{draw_list, Cache, ListSource};
 

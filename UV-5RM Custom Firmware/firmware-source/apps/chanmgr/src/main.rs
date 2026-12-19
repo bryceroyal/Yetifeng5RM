@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use bf5rh_abi::{Api, AppEvent, AppResult, ListRow};
+use bf5rh_abi::{Api, AppEvent, AppResult, FreqEntry, ListRow, ENTRY_CANCEL, ENTRY_DONE};
 
 const KIND_SINGLE: u8 = 2;
 const KIND_LONG: u8 = 3;
@@ -266,67 +266,6 @@ impl<const N: usize> NameEdit<N> {
     }
 }
 
-struct DigitInput<const N: usize> {
-    digits: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> DigitInput<N> {
-    const fn new() -> Self {
-        DigitInput {
-            digits: [0; N],
-            len: 0,
-        }
-    }
-    fn clear(&mut self) {
-        self.len = 0;
-    }
-    fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-    fn is_full(&self) -> bool {
-        self.len == N
-    }
-    fn push(&mut self, digit: u8) {
-        if self.len < N {
-            self.digits[self.len] = digit;
-            self.len += 1;
-        }
-    }
-    fn backspace(&mut self) {
-        self.len = self.len.saturating_sub(1);
-    }
-    fn value(&self) -> u32 {
-        let mut v: u32 = 0;
-        for i in 0..N {
-            let d = if i < self.len {
-                self.digits[i] as u32
-            } else {
-                0
-            };
-            v = v * 10 + d;
-        }
-        v
-    }
-
-    fn write_display_into(&self, int_digits: usize, out: &mut [u8]) -> usize {
-        let mut idx = 0;
-        for i in 0..N {
-            if i == int_digits {
-                out[idx] = b'.';
-                idx += 1;
-            }
-            out[idx] = if i < self.len {
-                self.digits[i] + b'0'
-            } else {
-                b'-'
-            };
-            idx += 1;
-        }
-        idx
-    }
-}
-
 fn channel_name_bytes(raw: &[u8; NAME_SIZE]) -> &[u8] {
     let end = raw
         .iter()
@@ -544,8 +483,10 @@ struct ChannelEdit {
     field_index: usize,
     editing: bool,
     snapshot: i32,
-    freq_input: DigitInput<8>,
-    offset_input: DigitInput<7>,
+    /// 146.52000: the frequency to 10 Hz.
+    freq_input: FreqEntry,
+    /// 005.0000: the offset to 100 Hz.
+    offset_input: FreqEntry,
     name_edit: NameEdit<12>,
 }
 
@@ -591,8 +532,8 @@ impl ChannelEdit {
             field_index: 0,
             editing: false,
             snapshot: 0,
-            freq_input: DigitInput::new(),
-            offset_input: DigitInput::new(),
+            freq_input: FreqEntry::new(8, 3),
+            offset_input: FreqEntry::new(7, 3),
             name_edit: NameEdit::blank(),
         }
     }
@@ -670,7 +611,7 @@ fn scalar_floor(field: Field) -> i32 {
 
 fn commit_freq_input(edit: &mut ChannelEdit) {
     if !edit.freq_input.is_empty() {
-        edit.working.set_rx_freq_deci_hz(edit.freq_input.value());
+        edit.working.set_rx_freq_deci_hz(edit.freq_input.hz(0) / 10);
         sync_tx_freq(edit);
     }
     edit.freq_input.clear();
@@ -679,48 +620,41 @@ fn commit_freq_input(edit: &mut ChannelEdit) {
 
 fn commit_offset_input(edit: &mut ChannelEdit) {
     if !edit.offset_input.is_empty() {
-        edit.offset_hz = edit.offset_input.value() * 100;
+        edit.offset_hz = edit.offset_input.hz(0);
         sync_tx_freq(edit);
     }
     edit.offset_input.clear();
     edit.editing = false;
 }
 
-fn dispatch_freq_edit(ev_kind: u8, ev_key: u8, edit: &mut ChannelEdit) {
+/// A typed frequency or offset key: `Some(true)` to keep what was typed,
+/// `Some(false)` to stop editing, as in every frequency entry.
+fn entry_key(ev_kind: u8, ev_key: u8, e: &mut FreqEntry) -> Option<bool> {
     if ev_kind != KIND_SINGLE {
-        return;
+        return None;
     }
-    if let Some(digit) = digit_value(ev_key) {
-        edit.freq_input.push(digit);
-        if edit.freq_input.is_full() {
-            commit_freq_input(edit);
-        }
-        return;
+    match e.key(ev_key) {
+        ENTRY_DONE => Some(true),
+        ENTRY_CANCEL => Some(false),
+        // MENU with nothing typed keeps the value as it was.
+        _ if ev_key == KEY_MENU => Some(true),
+        _ => None,
     }
-    match ev_key {
-        KEY_MENU => commit_freq_input(edit),
-        KEY_EXIT if edit.freq_input.is_empty() => edit.editing = false,
-        KEY_EXIT => edit.freq_input.backspace(),
-        _ => {}
+}
+
+fn dispatch_freq_edit(ev_kind: u8, ev_key: u8, edit: &mut ChannelEdit) {
+    match entry_key(ev_kind, ev_key, &mut edit.freq_input) {
+        Some(true) => commit_freq_input(edit),
+        Some(false) => edit.editing = false,
+        None => {}
     }
 }
 
 fn dispatch_offset_edit(ev_kind: u8, ev_key: u8, edit: &mut ChannelEdit) {
-    if ev_kind != KIND_SINGLE {
-        return;
-    }
-    if let Some(digit) = digit_value(ev_key) {
-        edit.offset_input.push(digit);
-        if edit.offset_input.is_full() {
-            commit_offset_input(edit);
-        }
-        return;
-    }
-    match ev_key {
-        KEY_MENU => commit_offset_input(edit),
-        KEY_EXIT if edit.offset_input.is_empty() => edit.editing = false,
-        KEY_EXIT => edit.offset_input.backspace(),
-        _ => {}
+    match entry_key(ev_kind, ev_key, &mut edit.offset_input) {
+        Some(true) => commit_offset_input(edit),
+        Some(false) => edit.editing = false,
+        None => {}
     }
 }
 
@@ -1028,12 +962,12 @@ fn format_field_value(
                 return true;
             }
             Field::Freq => {
-                let n = edit.freq_input.write_display_into(3, out);
+                let n = edit.freq_input.text(out);
                 out[n] = 0;
                 return true;
             }
             Field::Offset => {
-                let n = edit.offset_input.write_display_into(3, out);
+                let n = edit.offset_input.text(out);
                 out[n] = 0;
                 return true;
             }

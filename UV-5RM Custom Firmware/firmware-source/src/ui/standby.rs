@@ -1145,7 +1145,34 @@ pub(crate) fn draw_meter<D>(
 ) where
     D: DrawTarget<Color = Rgb565>,
 {
-    let state = meter_state(app);
+    draw_meter_at(lcd, meter_state(app), last, force, METER_TOP);
+}
+
+/// A receive meter for `dbm` (None for no signal), live or as the last
+/// signal heard: what apps draw through the API.
+pub(crate) fn rx_meter_state(dbm: Option<i32>, live: bool) -> MeterState {
+    MeterState {
+        tx: false,
+        level: dbm.map_or(0, rx_meter::level_of),
+        live,
+        dbm,
+        s_number: if live { dbm.map_or(0, rx_meter::s_number_of) } else { 0 },
+        over_s9: if live { dbm.map_or(0, rx_meter::over_s9_of) } else { 0 },
+        side: None,
+    }
+}
+
+/// Draws the meter in the 14 px strip from `top`, redrawing only what
+/// changed since `last`.
+pub(crate) fn draw_meter_at<D>(
+    lcd: &mut D,
+    state: MeterState,
+    last: &mut Option<MeterState>,
+    force: bool,
+    top: i32,
+) where
+    D: DrawTarget<Color = Rgb565>,
+{
     let prev = *last;
     if !force && prev == Some(state) {
         return;
@@ -1169,14 +1196,14 @@ pub(crate) fn draw_meter<D>(
             .map_or(true, |p| (p.level, p.live) != (state.level, state.live));
 
     if mode_changed {
-        fill(lcd, 0, METER_TOP, SCREEN_W, METER_H, BG());
+        fill(lcd, 0, top, SCREEN_W, METER_H, BG());
     }
-    let base_y = rx_meter::BASE_Y;
-    let baseline = rx_meter::TEXT_TOP + FONT_5X8.baseline as i32;
+    let base_y = rx_meter::BASE_Y - METER_TOP + top;
+    let baseline = rx_meter::TEXT_TOP - METER_TOP + top + FONT_5X8.baseline as i32;
 
     if state.tx {
         if text_changed {
-            fill(lcd, 0, METER_TOP, MIC_BAR_X - 2, METER_H, BG());
+            fill(lcd, 0, top, MIC_BAR_X - 2, METER_H, BG());
             text(lcd, "MIC", &FONT_5X8, MARGIN, baseline, ALERT());
         }
         if level_changed {
@@ -1192,7 +1219,7 @@ pub(crate) fn draw_meter<D>(
     }
 
     if text_changed {
-        fill(lcd, 0, METER_TOP, S_METER_BAR_X - 3, METER_H, BG());
+        fill(lcd, 0, top, S_METER_BAR_X - 3, METER_H, BG());
         let mut line = [0u8; 20];
         let n = rx_meter::label(&mut line, state.dbm, state.live, state.side);
         text(

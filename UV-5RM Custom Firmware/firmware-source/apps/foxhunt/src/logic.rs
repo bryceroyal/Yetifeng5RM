@@ -4,7 +4,10 @@
 //! Receive-only. Never call `api.tone_on`: it maps to `Radio::rtone_on`, which
 //! keys the transmitter, so it can't be used for a local signal-strength tone.
 
-use bf5rh_abi::{Api, AppEvent, AppResult};
+use bf5rh_abi::{
+    Api, AppEvent, AppResult, FreqEntry, MeterCache, ENTRY_CANCEL, ENTRY_DONE, METER_LAST,
+    METER_NO_SIGNAL, METER_RULE,
+};
 
 const KIND_SINGLE: u8 = 2;
 const KEY_MENU: u8 = 12;
@@ -58,6 +61,8 @@ const RX_MAX_HZ: u32 = 560_000_000;
 
 const FREQ_DIGITS: usize = 6;
 const DIST_DIGITS: usize = 4;
+/// The meter's strip, under a rule at `METER_TOP - 2`.
+const METER_TOP: i16 = 102;
 const DIST_MAX_TENTHS: u64 = 99_999;
 
 /// `10^(x/20)` times 1000, for x in 0..20 dB.
@@ -102,8 +107,8 @@ struct State {
     cal_tenths: u32,
     has_cal: bool,
 
-    input: [u8; FREQ_DIGITS],
-    input_len: usize,
+    input: FreqEntry,
+    meter: MeterCache,
     /// 0 none, 1 needs a signal, 2 bad value
     notice: u8,
 
@@ -135,8 +140,8 @@ static mut STATE: State = State {
     cal_level: 0,
     cal_tenths: 0,
     has_cal: false,
-    input: [0; FREQ_DIGITS],
-    input_len: 0,
+    input: FreqEntry::new(FREQ_DIGITS as u8, 3),
+    meter: MeterCache::new(),
     notice: 0,
     dirty: true,
     full: true,
@@ -200,7 +205,7 @@ fn enter(api: &Api) -> AppResult {
     st.hz = (api.get_master_freq)();
     st.wide = (api.get_master_wide)();
     st.audio = true;
-    st.input_len = 0;
+    st.input.clear();
     st.notice = 0;
     st.dirty = true;
     st.full = true;
@@ -309,18 +314,13 @@ fn current_level(st: &State) -> u16 {
 }
 
 fn commit_freq(api: &Api, st: &mut State) {
-    let mut khz: u32 = 0;
-    for i in 0..FREQ_DIGITS {
-        let d = if i < st.input_len { st.input[i] } else { 0 };
-        khz = khz * 10 + d as u32;
-    }
-    let typed = st.input_len > 0;
-    st.input_len = 0;
+    let typed = !st.input.is_empty();
+    let hz = st.input.hz(0);
+    st.input.clear();
     st.view = View::Meter;
     if !typed {
         return;
     }
-    let hz = khz * 1000;
     if (RX_MIN_HZ..=RX_MAX_HZ).contains(&hz) {
         st.hz = hz;
         st.notice = 0;
@@ -333,11 +333,8 @@ fn commit_freq(api: &Api, st: &mut State) {
 }
 
 fn commit_dist(st: &mut State) {
-    let mut tenths: u32 = 0;
-    for &d in &st.input[..st.input_len] {
-        tenths = tenths * 10 + d as u32;
-    }
-    st.input_len = 0;
+    let tenths = st.input.entered_value();
+    st.input.clear();
     st.view = View::Meter;
     if tenths == 0 {
         st.notice = 2;
@@ -357,28 +354,19 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
     st.dirty = true;
 
     if st.view != View::Meter {
-        let cap = if st.view == View::InputFreq {
-            FREQ_DIGITS
-        } else {
-            DIST_DIGITS
-        };
-        match id {
-            0..=9 => {
-                if st.input_len < cap {
-                    st.input[st.input_len] = id;
-                    st.input_len += 1;
-                }
-                if st.view == View::InputFreq && st.input_len == cap {
-                    commit_freq(api, st);
-                }
-            }
-            KEY_MENU if st.view == View::InputFreq => commit_freq(api, st),
-            KEY_MENU => commit_dist(st),
-            KEY_EXIT => {
-                st.input_len = 0;
+        let done = match st.input.key(id) {
+            ENTRY_DONE => true,
+            ENTRY_CANCEL => {
                 st.view = View::Meter;
+                false
             }
-            _ => {}
+            // MENU with nothing typed: back, or "not a valid value".
+            _ => id == KEY_MENU,
+        };
+        if done && st.view == View::InputFreq {
+            commit_freq(api, st);
+        } else if done {
+            commit_dist(st);
         }
         return AppResult::Continue;
     }
@@ -388,7 +376,7 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
         KEY_MENU => {
             if st.has_reading {
                 st.notice = 0;
-                st.input_len = 0;
+                st.input = FreqEntry::new(DIST_DIGITS as u8, DIST_DIGITS as u8);
                 st.view = View::InputDist;
             } else {
                 st.notice = 1;
@@ -404,7 +392,7 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
         }
         5 => {
             st.notice = 0;
-            st.input_len = 0;
+            st.input = FreqEntry::new(FREQ_DIGITS as u8, 3);
             st.view = View::InputFreq;
         }
         0 => {
@@ -619,25 +607,13 @@ fn draw_distance(api: &Api, st: &State) {
 fn draw_input(api: &Api, st: &State) {
     let mut b = Buf::new();
     if st.view == View::InputFreq {
-        for i in 0..FREQ_DIGITS {
-            if i == 3 {
-                b.ch(b'.');
-            }
-            b.ch(if i < st.input_len {
-                b'0' + st.input[i]
-            } else {
-                b'_'
-            });
-        }
-        line(api, 52, 20, b.as_slice(), YELLOW, F9);
+        (api.fill_rect)(0, 52, SCREEN_W, 20, BLACK);
+        let right = (api.entry_draw)(&st.input, 4, 54, 2, 0, YELLOW, BLACK);
+        text(api, right + 3, 62, b"MHZ", GRAY, BLACK, F5);
         line(api, 74, 12, b"TYPE FREQUENCY, MHZ", GRAY, F6);
     } else {
         // Typed digits fill from the right, with one decimal: 1 0 reads 1.0.
-        let mut t: u32 = 0;
-        for &d in &st.input[..st.input_len] {
-            t = t * 10 + d as u32;
-        }
-        b.tenths(api, t as u64);
+        b.tenths(api, st.input.entered_value() as u64);
         b.s(b" MI");
         line(api, 52, 20, b.as_slice(), YELLOW, F9);
         line(api, 74, 12, b"TYPE 1 0 FOR 1.0 MILE", GRAY, F6);
@@ -654,6 +630,7 @@ fn draw(api: &Api) -> AppResult {
     if st.full {
         (api.fill_rect)(0, 0, SCREEN_W, SCREEN_H, BLACK);
         (api.fill_rect)(0, 0, SCREEN_W, 14, TITLE_BG);
+        st.meter.drawn = false;
         text(api, 4, 2, b"FOX HUNT", TITLE_FG, TITLE_BG, F6);
         let mut f = Buf::new();
         f.freq(api, st.hz);
@@ -664,15 +641,25 @@ fn draw(api: &Api) -> AppResult {
 
     draw_level(api, st);
     draw_bar(api, st);
+    // The main screen's meter, as on every screen.
+    let (dbm, flags) = if st.present {
+        (st.level as i16 - RSSI_DBM_BASE as i16, 0)
+    } else if st.has_reading {
+        (st.level as i16 - RSSI_DBM_BASE as i16, METER_LAST)
+    } else {
+        (METER_NO_SIGNAL, 0)
+    };
+    (api.draw_meter)(&mut st.meter, METER_TOP, dbm, flags | METER_RULE);
     if st.view != View::Meter {
         draw_input(api, st);
     } else {
         draw_trend(api, st);
         draw_distance(api, st);
+        // A notice takes the peak line's place until the next key.
         match st.notice {
-            1 => line(api, 102, 9, b"NEEDS A SIGNAL FIRST", YELLOW, F5),
-            2 => line(api, 102, 9, b"NOT A VALID VALUE", YELLOW, F5),
-            _ => (api.fill_rect)(0, 102, SCREEN_W, 9, BLACK),
+            1 => line(api, 87, 12, b"NEEDS A SIGNAL FIRST", YELLOW, F6),
+            2 => line(api, 87, 12, b"NOT A VALID VALUE", YELLOW, F6),
+            _ => {}
         }
         line(api, 118, 9, b"1 AUDIO 5 FREQ 0 RESET MENU CAL", GRAY, F5);
     }

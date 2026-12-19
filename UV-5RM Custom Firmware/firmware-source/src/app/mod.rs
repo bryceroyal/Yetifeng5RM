@@ -126,7 +126,9 @@ pub struct App<'a> {
     last_signal_peak: Option<(u8, u8)>,
     signal_held: bool,
 
-    input: DigitInput<VFO_INPUT_DIGITS>,
+    /// Digits typed on the main screen (frequency or channel number) or in
+    /// the custom range: the same entry apps use.
+    input: bf5rh_abi::FreqEntry,
     key_lock: bool,
     transmitting: bool,
     tx_prohibited: bool,
@@ -337,7 +339,7 @@ impl<'a> App<'a> {
             last_signal_side: None,
             last_signal_peak: None,
             signal_held: false,
-            input: DigitInput::new(),
+            input: bf5rh_abi::FreqEntry::new(VFO_INPUT_DIGITS as u8, 3),
             key_lock: false,
             transmitting: false,
             tx_prohibited: false,
@@ -1021,7 +1023,7 @@ impl<'a> App<'a> {
 
     pub fn freq_input_len(&self) -> usize {
         if matches!(self.sides[self.master].vfo_chan, ChVfoMode::Vfo) {
-            self.input.len
+            self.input.len as usize
         } else {
             0
         }
@@ -1033,7 +1035,7 @@ impl<'a> App<'a> {
 
     pub fn channel_input_len(&self) -> usize {
         if matches!(self.sides[self.master].vfo_chan, ChVfoMode::Channel) {
-            self.input.len
+            self.input.len as usize
         } else {
             0
         }

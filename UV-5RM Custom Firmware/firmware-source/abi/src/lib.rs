@@ -183,6 +183,154 @@ pub struct Api {
     pub set_holds_rx: extern "C" fn(on: bool),
     pub set_af_out: extern "C" fn(on: bool),
     pub set_agc_fix: extern "C" fn(rank: i8),
+
+    /// The main screen's receive meter (dBm, S-units and bar), 14 px tall
+    /// from `top`. `dbm` is [`METER_NO_SIGNAL`] for "--". `cache` remembers
+    /// what was drawn, so only the parts that change are redrawn; start it
+    /// with [`MeterCache::new`] and pass [`METER_FORCE`] after clearing the
+    /// screen. Flags: [`METER_FORCE`], [`METER_LAST`], [`METER_RULE`].
+    pub draw_meter:
+        extern "C" fn(cache: *mut MeterCache, top: i16, dbm: i16, flags: u8),
+    /// A [`FreqEntry`] in 7-segment digits, untyped places as dashes.
+    /// `scale`: 2 = 8x16, 3 = 12x24, 4 = 16x32 digits. `align`: 0 = `x` is
+    /// the left edge, 1 = the right edge, 2 = the centre. Returns the right
+    /// edge.
+    pub entry_draw: extern "C" fn(
+        entry: *const FreqEntry,
+        x: i16,
+        top: i16,
+        scale: u8,
+        align: u8,
+        fg: u16,
+        bg: u16,
+    ) -> i16,
+}
+
+/// Key ids in [`AppEvent::Key`]: digits are 0..=9.
+pub const KEY_MENU: u8 = 12;
+pub const KEY_EXIT: u8 = 13;
+
+/// `draw_meter` flags: redraw everything; show the dBm as the last signal
+/// heard ("LAST", dim bar); draw the rule line 2 px above `top`.
+pub const METER_FORCE: u8 = 1;
+pub const METER_LAST: u8 = 2;
+pub const METER_RULE: u8 = 4;
+/// `draw_meter` dBm for no signal.
+pub const METER_NO_SIGNAL: i16 = i16::MIN;
+
+/// What `draw_meter` last drew, kept by the caller.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MeterCache {
+    pub dbm: i16,
+    pub flags: u8,
+    pub drawn: bool,
+}
+
+impl MeterCache {
+    pub const fn new() -> Self {
+        MeterCache { dbm: 0, flags: 0, drawn: false }
+    }
+}
+
+/// `FreqEntry::key` results.
+pub const ENTRY_IGNORED: u8 = 0;
+pub const ENTRY_EDITED: u8 = 1;
+pub const ENTRY_DONE: u8 = 2;
+pub const ENTRY_CANCEL: u8 = 3;
+
+/// Typing a frequency, the same way everywhere: digits fill from the left,
+/// the last digit (or MENU) finishes, EXIT deletes a digit and, when there
+/// are none, cancels. `total` digits, `int_digits` of them before the point:
+/// 6/3 types 146.520 MHz, 8/3 types 151.10750, 4/3 types 100.0.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FreqEntry {
+    pub digits: [u8; 8],
+    pub len: u8,
+    pub total: u8,
+    pub int_digits: u8,
+    pub _pad: u8,
+}
+
+impl FreqEntry {
+    pub const fn new(total: u8, int_digits: u8) -> Self {
+        FreqEntry { digits: [0; 8], len: 0, total, int_digits, _pad: 0 }
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Handles a key; returns one of the `ENTRY_*` results. MENU with
+    /// nothing typed is ignored, so the caller can use it.
+    pub fn key(&mut self, id: u8) -> u8 {
+        match id {
+            0..=9 => {
+                if self.len < self.total.min(8) {
+                    self.digits[self.len as usize] = id;
+                    self.len += 1;
+                }
+                if self.len >= self.total {
+                    ENTRY_DONE
+                } else {
+                    ENTRY_EDITED
+                }
+            }
+            KEY_MENU if self.len > 0 => ENTRY_DONE,
+            KEY_EXIT if self.len > 0 => {
+                self.len -= 1;
+                ENTRY_EDITED
+            }
+            KEY_EXIT => ENTRY_CANCEL,
+            _ => ENTRY_IGNORED,
+        }
+    }
+
+    /// The digits typed, as a number (12 for "12").
+    pub fn entered_value(&self) -> u32 {
+        self.digits[..self.len as usize]
+            .iter()
+            .fold(0, |v, &d| v * 10 + d as u32)
+    }
+
+    /// The frequency in Hz, untyped places as 0. With a `step_hz` finer
+    /// than the last typed place, a multiple of the step within that place
+    /// is used, so 151.107 with 2.5 kHz steps gives 151.1075 MHz.
+    pub fn hz(&self, step_hz: u32) -> u32 {
+        let mut v: u32 = 0;
+        for i in 0..self.total as usize {
+            v = v * 10 + if i < self.len as usize { self.digits[i] as u32 } else { 0 };
+        }
+        let frac = self.total.saturating_sub(self.int_digits) as u32;
+        let unit = 10u32.pow(6u32.saturating_sub(frac));
+        let hz = v * unit;
+        if step_hz == 0 {
+            return hz;
+        }
+        let snapped = hz.div_ceil(step_hz) * step_hz;
+        if snapped - hz < unit { snapped } else { hz }
+    }
+
+    /// The entry as text into `out` ("146.5--"), returning its length.
+    pub fn text(&self, out: &mut [u8]) -> usize {
+        let mut n = 0;
+        for i in 0..self.total as usize {
+            if i == self.int_digits as usize && n < out.len() {
+                out[n] = b'.';
+                n += 1;
+            }
+            if n < out.len() {
+                out[n] = if i < self.len as usize { b'0' + self.digits[i] } else { b'-' };
+                n += 1;
+            }
+        }
+        n
+    }
 }
 
 /// `settings_get(5)` / `settings_get(6)` when no position has been entered.
