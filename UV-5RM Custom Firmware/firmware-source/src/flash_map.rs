@@ -449,7 +449,7 @@ impl VfoMode {
 
 #[derive(Clone, Copy)]
 pub struct Settings {
-    /// `sqlLevel`, 0-9.
+    /// `sqlLevel`, 0-9, or 10 for AUTO.
     pub sql_level: u8,
     /// `tailSwitch`: squelch-tail elimination on TX release.
     pub tail_elimination: bool,
@@ -482,7 +482,8 @@ pub struct Settings {
     pub rit_offset: i8,
     /// RX duty-cycle power-save level, 0 (off) - 4.
     pub save_level: u8,
-    /// Automatic backlight-off delay, 0-4 (0 = always on).
+    /// Automatic backlight-off delay, 0-8: always on, 5, 10, 15, 20, 30, 60,
+    /// 90 or 120 s.
     pub backlight_time: u8,
     /// Standby-screen channel readout, 0-2.
     pub channel_display_mode: u8,
@@ -581,7 +582,7 @@ impl Settings {
 
     pub fn from_bytes(buf: &[u8; SETTINGS_BYTES]) -> Settings {
         Settings {
-            sql_level: buf[0],
+            sql_level: buf[0].min(10),
             tail_elimination: buf[1] != 0,
             busy_lock: buf[2] != 0,
             tx_forbid: buf[3] != 0,
@@ -597,7 +598,7 @@ impl Settings {
             scan_mode: buf[13].min(2),
             rit_offset: (buf[14] as i8).clamp(-127, 127),
             save_level: buf[15].min(6),
-            backlight_time: buf[16].min(4),
+            backlight_time: buf[16].min(8),
             channel_display_mode: buf[17].min(2),
             ani_tx: buf[18] != 0,
             rptrl: buf[19].min(10),

@@ -1350,7 +1350,7 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
     let _ = st;
     let new_val = match item {
         #[cfg(feature = "g_radio")]
-        Sql => clamp_step(cur, up, 0, 9),
+        Sql => clamp_step(cur, up, 0, 10),
         #[cfg(feature = "g_radio")]
         Mic => clamp_step(cur, up, 0, 128),
         #[cfg(feature = "g_radio")]
@@ -1400,7 +1400,7 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         #[cfg(feature = "g_disp")]
         AutoLk => clamp_step(cur, up, 0, 3),
         #[cfg(feature = "g_disp")]
-        Abr => clamp_step(cur, up, 0, 4),
+        Abr => clamp_step(cur, up, 0, 8),
         #[cfg(feature = "g_disp")]
         Bright => clamp_step(cur, up, 1, 8),
         #[cfg(feature = "g_disp")]
@@ -1838,6 +1838,8 @@ fn value_text_for(
             w.len
         }
         #[cfg(feature = "g_radio")]
+        Sql if current_value(api, st, item) >= 10 => write_str(out, "AUTO"),
+        #[cfg(feature = "g_radio")]
         Save => write_str(
             out,
             // The longest sleep between checks; the radio ramps up to it.
@@ -1923,13 +1925,8 @@ fn value_text_for(
         #[cfg(feature = "g_disp")]
         Abr => write_str(
             out,
-            match current_value(api, st, item) {
-                1 => "5S",
-                2 => "10S",
-                3 => "15S",
-                4 => "20S",
-                _ => "OFF",
-            },
+            ["OFF", "5S", "10S", "15S", "20S", "30S", "60S", "90S", "120S"]
+                [(current_value(api, st, item) as usize).min(8)],
         ),
         #[cfg(feature = "g_disp")]
         Bright | Contrast => {

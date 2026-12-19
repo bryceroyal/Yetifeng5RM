@@ -352,6 +352,9 @@ fn leave_app(app: &mut App, syst: &mut SYST) {
     if app.is_transmitting() {
         app.set_ptt(syst, false);
     }
+    // An app may have set its own squelch level (PAGER's # key).
+    let sql = app.settings.sql_level;
+    app.radio.set_sql_level(syst, sql);
     app.sync_watching_to_master(syst);
     app.reset_key_idle();
 }

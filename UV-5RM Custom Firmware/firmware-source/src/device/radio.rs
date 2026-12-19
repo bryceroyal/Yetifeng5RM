@@ -311,6 +311,17 @@ impl AniConfig {
     }
 }
 
+/// SQL setting value for AUTO squelch (levels are 0-9).
+pub const SQL_AUTO: u8 = 10;
+/// AUTO squelch opens this far above the noise floor and closes this far
+/// above it, in the RSSI's 1 dB steps.
+const AUTO_OPEN_DB: u8 = 8;
+const AUTO_CLOSE_DB: u8 = 5;
+/// Readings (50 ms apart) per window.
+const AUTO_WINDOW: u8 = 40;
+/// Signal windows in a row (2 s each) before the floor moves up anyway.
+const AUTO_BUSY_WINDOWS: u8 = 30;
+
 pub struct Radio<'a> {
     pub(crate) fd6818: Fd6818<'a>,
     gpioa: &'a pac::Gpioa,
@@ -332,6 +343,18 @@ pub struct Radio<'a> {
     sq_debounce: u8,
 
     rf_parked: bool,
+    /// AUTO squelch: noise floor (0 = not measured yet), the current
+    /// window's quiet readings (sum and count) and all readings, windows
+    /// with a signal in a row, and the frequency the floor belongs to.
+    auto_floor: u8,
+    auto_sum: u16,
+    auto_quiet: u8,
+    auto_n: u8,
+    auto_busy: u8,
+    auto_freq: u32,
+    /// Floor to start from at the next tune (0 = level 3); the scan sets it.
+    pub auto_seed: u8,
+    last_rssi: u16,
     /// When receive last started (uptime ticks), for `AF_SETTLE_TICKS`.
     rx_started: u16,
     /// When the speaker amp was last switched off (uptime ticks).
@@ -376,6 +399,14 @@ impl<'a> Radio<'a> {
             audio_open: false,
             sq_debounce: 0,
             rf_parked: false,
+            auto_floor: 0,
+            auto_sum: 0,
+            auto_quiet: 0,
+            auto_n: 0,
+            auto_busy: 0,
+            auto_freq: 0,
+            auto_seed: 0,
+            last_rssi: 0,
             rx_started: 0,
             amp_off_at: 0,
             rssi_open: false,
@@ -529,7 +560,117 @@ impl<'a> Radio<'a> {
 
     pub fn set_sql_level(&mut self, syst: &mut SYST, level: u8) {
         self.sql_level = level;
-        self.fd6818.set_squelch_level(syst, self.cfg.freq_hz, level);
+        self.apply_sql(syst);
+    }
+
+    /// Program the squelch for the current frequency. AUTO starts from
+    /// level 3 and learns the noise floor from there.
+    fn apply_sql(&mut self, syst: &mut SYST) {
+        let auto = self.sql_level >= SQL_AUTO;
+        self.fd6818.set_squelch_level(
+            syst,
+            self.cfg.freq_hz,
+            if auto { 3 } else { self.sql_level },
+        );
+        self.auto_floor = 0;
+        self.auto_sum = 0;
+        self.auto_quiet = 0;
+        self.auto_n = 0;
+        self.auto_busy = 0;
+        self.auto_freq = self.cfg.freq_hz;
+        let seed = core::mem::take(&mut self.auto_seed);
+        if auto && seed != 0 {
+            self.set_auto_floor(syst, seed);
+        }
+    }
+
+    fn set_auto_floor(&mut self, syst: &mut SYST, floor: u8) {
+        self.auto_floor = floor;
+        self.fd6818
+            .set_squelch_th(syst, floor + AUTO_OPEN_DB, floor + AUTO_CLOSE_DB);
+    }
+
+    /// Where the squelch opens and AUTO's floor, in RSSI units (0 = none).
+    pub fn squelch_marks(&self) -> (u8, u8) {
+        let open = if self.sql_level == 0 { 0 } else { self.fd6818.sq_th_in };
+        (open, self.auto_floor())
+    }
+
+    /// AUTO's floor on this frequency (0 = not measured, or not AUTO).
+    pub fn auto_floor(&self) -> u8 {
+        if self.sql_level >= SQL_AUTO && self.cfg.freq_hz == self.auto_freq {
+            self.auto_floor
+        } else {
+            0
+        }
+    }
+
+    /// One quick reading from the scan, taken by `rssi_maybe_signal`. One
+    /// that wouldn't open the squelch moves the floor 1 dB towards it, so
+    /// over the passes the floor settles on the typical (median) noise, and a
+    /// steady carrier just under the open threshold is learned as noise
+    /// instead of holding every pass up.
+    pub fn auto_scan_sample(&mut self, syst: &mut SYST) {
+        let r = self.last_rssi.min(200) as u8;
+        if self.sql_level < SQL_AUTO || r as u16 >= self.fd6818.sq_th_in as u16 {
+            return;
+        }
+        let floor = self.auto_floor;
+        let new = if floor == 0 {
+            r.max(1)
+        } else if r > floor {
+            floor + 1
+        } else if r < floor {
+            floor - 1
+        } else {
+            return;
+        };
+        self.set_auto_floor(syst, new);
+    }
+
+    /// AUTO squelch, every 50 ms while receiving on the tuned frequency.
+    /// The floor is the typical noise: the average of each 2 s window's
+    /// readings below the close threshold. A window that is mostly above it
+    /// is a signal and leaves the floor alone, unless that lasts a minute
+    /// (interference, not a call).
+    pub fn poll_auto_squelch(&mut self, syst: &mut SYST) {
+        if self.sql_level < SQL_AUTO
+            || self.rf_parked
+            || self.tx_state
+            || self.cfg.freq_hz != self.auto_freq
+        {
+            return;
+        }
+        let r = self.fd6818.get_rssi(syst).min(200);
+        if r < self.fd6818.sq_th_out as u16 {
+            self.auto_sum += r;
+            self.auto_quiet += 1;
+        }
+        self.auto_n += 1;
+        let floor = self.auto_floor;
+        if self.auto_n < if floor == 0 { 10 } else { AUTO_WINDOW } {
+            return;
+        }
+        let (n, quiet, sum) = (self.auto_n, self.auto_quiet, self.auto_sum);
+        self.auto_n = 0;
+        self.auto_quiet = 0;
+        self.auto_sum = 0;
+        let new = if quiet * 2 >= n {
+            self.auto_busy = 0;
+            ((sum / quiet as u16) as u8).max(1)
+        } else if floor == 0 {
+            // Tuned in during a call: wait for a quiet window, on level 3.
+            return;
+        } else {
+            self.auto_busy = self.auto_busy.saturating_add(1);
+            if self.auto_busy < AUTO_BUSY_WINDOWS {
+                return;
+            }
+            floor + 1
+        };
+        if new != floor {
+            self.set_auto_floor(syst, new);
+        }
     }
 
     pub fn set_tail_elimination(&mut self, enabled: bool) {
@@ -868,9 +1009,17 @@ impl<'a> Radio<'a> {
     }
 
     /// For scanning: false when the RSSI is clearly below the squelch's
-    /// close threshold, so the channel can't open.
+    /// close threshold, so the channel can't open. AUTO's thresholds sit
+    /// just above the noise, so there it's measured from the open one.
     pub fn rssi_maybe_signal(&mut self, syst: &mut SYST, margin: u16) -> bool {
-        self.fd6818.get_rssi(syst) + margin >= self.fd6818.sq_th_out as u16
+        self.last_rssi = self.fd6818.get_rssi(syst);
+        let floor = self.auto_floor();
+        let th = if floor != 0 {
+            (floor + AUTO_OPEN_DB) as u16
+        } else {
+            self.fd6818.sq_th_out as u16
+        };
+        self.last_rssi + margin >= th
     }
 
     pub fn set_agc_fix(&mut self, syst: &mut SYST, rank: Option<u8>) {
@@ -929,8 +1078,7 @@ impl<'a> Radio<'a> {
         };
         self.fd6818.set_frequency_hz(syst, tuned_freq_hz);
         self.fd6818.set_wide_bandwidth(syst, self.cfg.wide_band);
-        self.fd6818
-            .set_squelch_level(syst, self.cfg.freq_hz, self.sql_level);
+        self.apply_sql(syst);
         self.fd6818.enable_rx_subaudio(syst, self.cfg.subaudio_rx);
         self.fd6818.apply_modulation(syst, self.cfg.modulation);
         self.assert_band(syst, self.band());

@@ -66,7 +66,13 @@ const POWER_SAVE_SLEEP_TICKS: [u16; 7] = [0, 10, 20, 30, 40, 80, 160];
 /// With the backlight always on, the sleep reaches its longest after this.
 const POWER_SAVE_RAMP_DEFAULT_TICKS: u16 = 3000;
 
-const BACKLIGHT_STEP_TICKS: u16 = 500;
+/// ABR: seconds the backlight stays on after the last activity, by setting
+/// (0 = always on).
+const BACKLIGHT_SECS: [u8; 9] = [0, 5, 10, 15, 20, 30, 60, 90, 120];
+
+fn backlight_ticks(setting: u8) -> u16 {
+    BACKLIGHT_SECS[(setting as usize).min(BACKLIGHT_SECS.len() - 1)] as u16 * 100
+}
 
 /// TODO: calibrate per band
 const RSSI_DBM_BASE: i16 = 160 + 10;
@@ -410,13 +416,13 @@ impl<'a> App<'a> {
             ps_quiet_ticks: 0,
             ps_idle_ticks: POWER_SAVE_IDLE_TICKS,
             ps_cycle_ticks: 0,
-            bl_idle_ticks: settings.backlight_time as u16
-                * BACKLIGHT_STEP_TICKS,
+            bl_idle_ticks: backlight_ticks(settings.backlight_time),
             scan: scan::ScanState::new(),
             fm_radio,
             utc_secs: bf5rh_abi::UTC_NOT_SET,
             utc_frac: 0,
         };
+        scan::clear_floors();
         app.apply_settings_to_hw(syst);
         app
     }
@@ -552,7 +558,7 @@ impl<'a> App<'a> {
         let level = (self.settings.save_level as usize).min(POWER_SAVE_SLEEP_TICKS.len() - 1);
         let max = POWER_SAVE_SLEEP_TICKS[level] as u32;
         let min = (POWER_SAVE_SLEEP_TICKS[1] as u32).min(max);
-        let end = match self.settings.backlight_time as u32 * BACKLIGHT_STEP_TICKS as u32 {
+        let end = match backlight_ticks(self.settings.backlight_time) as u32 {
             0 => POWER_SAVE_RAMP_DEFAULT_TICKS as u32,
             t => t,
         };
@@ -634,8 +640,7 @@ impl<'a> App<'a> {
 
     // backlight
     fn note_backlight_activity(&mut self) {
-        self.bl_idle_ticks =
-            self.settings.backlight_time as u16 * BACKLIGHT_STEP_TICKS;
+        self.bl_idle_ticks = backlight_ticks(self.settings.backlight_time);
     }
 
     pub fn poll_backlight(&mut self) {
@@ -919,6 +924,14 @@ impl<'a> App<'a> {
 
     pub fn set_rssi_raw(&mut self, val: u8) {
         self.rssi_raw = val;
+    }
+
+    /// The squelch for the meter, in dBm (0 = none): where it opens, and
+    /// AUTO's noise floor.
+    pub fn squelch_marks_dbm(&self) -> (i16, i16) {
+        let (open, floor) = self.radio.squelch_marks();
+        let dbm = |r: u8| if r == 0 { 0 } else { r as i16 - RSSI_DBM_BASE };
+        (dbm(open), dbm(floor))
     }
 
     pub fn rssi_dbm(&self) -> i32 {

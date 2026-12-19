@@ -797,7 +797,10 @@ fn screen_text() -> String {
 }
 
 fn shot(name: &str) {
-    let dir = std::env::args().nth(1).unwrap();
+    shot_to(&std::env::args().nth(1).unwrap(), name);
+}
+
+fn shot_to(dir: &str, name: &str) {
     let mut out = format!("P6\n{W} {H}\n255\n").into_bytes();
     for &p in &sim().fb {
         out.push((((p >> 11) & 0x1F) * 255 / 31) as u8);
@@ -2807,6 +2810,26 @@ fn test_font() {
 
 fn main() {
     ui::theme::reset();
+    if std::env::args().nth(1).as_deref() == Some("--sqpreview") {
+        // --sqpreview OUTDIR THEMES: the main and scan screens receiving at
+        // two signal levels, with AUTO squelch on the meter, for each theme.
+        let a: Vec<String> = std::env::args().collect();
+        for (n, line) in std::fs::read_to_string(&a[3]).unwrap().lines().enumerate() {
+            let roles: Vec<u16> = line.split_whitespace().map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+            screens::set_theme(&roles);
+            for dbm in [-105, -118] {
+                unsafe { screens::app::PREVIEW_DBM = Some(dbm) };
+                let app = app::App { transmitting: false, mic: 1, busy: false, long_name: false, b_selected: false };
+                reset(0);
+                ui::draw_main(sim(), &app);
+                shot_to(&a[2], &format!("t{n}_main_{}", -dbm));
+                reset(0);
+                ui::scan::draw_scan(sim(), &app, &mut ui::scan::Cache::new());
+                shot_to(&a[2], &format!("t{n}_scan_{}", -dbm));
+            }
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--rolemap") {
         let a: Vec<String> = std::env::args().collect();
         screens::write_role_maps(&a[2], &a[3]);

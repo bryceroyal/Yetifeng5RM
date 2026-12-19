@@ -489,6 +489,7 @@ fn main() -> ! {
             {
                 app.poll_squelch(&mut cp.SYST, 2);
             }
+            app.radio_mut().poll_auto_squelch(&mut cp.SYST);
             app.poll_dual_standby(&mut cp.SYST, rx_active);
             app.poll_power_save(&mut cp.SYST);
             app.poll_auto_lock(&mut cp.SYST, rx_active);
