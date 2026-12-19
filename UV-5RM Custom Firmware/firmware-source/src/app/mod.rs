@@ -584,12 +584,22 @@ impl<'a> App<'a> {
     }
 
     // persistence
+    /// Saves each side in VFO mode. A side showing a channel keeps its
+    /// stored VFO (its own frequency isn't a VFO one) and only its step.
     fn save_vfo(&mut self) {
-        let mut buf = [0u8; 64];
+        let old = self.storage.load_vfo_raw();
+        let mut buf = old.unwrap_or([0u8; 64]);
         for (half, s) in self.sides.iter().enumerate() {
-            buf[half * 32..(half + 1) * 32].copy_from_slice(&s.to_vfo_bytes());
+            let rec = &mut buf[half * 32..(half + 1) * 32];
+            if matches!(s.vfo_chan, ChVfoMode::Vfo) || old.is_none() {
+                rec.copy_from_slice(&s.to_vfo_bytes());
+            } else {
+                rec[19] = s.freq_step;
+            }
         }
-        self.storage.save_vfo_raw(&buf);
+        if old != Some(buf) {
+            self.storage.save_vfo_raw(&buf);
+        }
     }
 
     fn save_settings(&mut self) {

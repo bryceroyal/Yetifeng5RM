@@ -167,9 +167,8 @@ pub(super) fn toggle_modulation(app: &mut App, syst: &mut SYST) {
 
 pub(super) fn commit_side_change(app: &mut App, syst: &mut SYST) {
     app.sides[app.master].refresh_cfg_freqs();
-    if matches!(app.sides[app.master].vfo_chan, ChVfoMode::Vfo) {
-        app.save_vfo();
-    }
+    // On a channel this only stores the step; nothing is written if unchanged.
+    app.save_vfo();
     sync_watching_to_master(app, syst);
 }
 
