@@ -75,7 +75,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 8be2e0103ded8277
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 50d1c5e6a010bdaf
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -230,6 +230,12 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
   naps lengthen up to the chosen time by the time the backlight goes out. Each check takes about
   30 ms, staying up longer only if something is near the squelch. A key press or signal brings it
   straight back.
+- **`SQL`:** squelch, 0 to 9 or `AUTO`. `AUTO` measures the typical noise on the frequency you're
+  on and opens 8 dB above it (closing at 5 dB), following the noise as it changes. A signal doesn't
+  move it unless it lasts a minute. While scanning, each frequency keeps its own noise reading until
+  power-off, learned over the first few passes.
+- **`ABR`** (under `DISPLAY`): how long the backlight stays on, `5S` to `120S` (5, 10, 15, 20, 30,
+  60, 90 or 120 s), or `OFF` to keep it on.
 - **`BRIGHT`** (under `DISPLAY`): backlight brightness, 1 to 8. 8, the default, is full brightness.
   The light timer still turns it off, and it comes back at the level you chose.
 - **`CONTRAST`** (under `DISPLAY`): 1 to 4, darkest to lightest. 1 to 3 give deeper blacks and warmer

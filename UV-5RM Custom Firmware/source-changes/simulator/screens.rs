@@ -12,6 +12,9 @@ pub mod app {
         NameFreq,
     }
 
+    /// Signal for the squelch previews (`--sqpreview`); None for the usual.
+    pub static mut PREVIEW_DBM: Option<i32> = None;
+
     /// The main screen's view of the radio.
     pub struct App {
         pub transmitting: bool,
@@ -48,8 +51,15 @@ pub mod app {
         pub fn mic_level(&self) -> u8 { self.mic }
         pub fn no_channels_notice(&self) -> bool { false }
         pub fn power_save_active(&self) -> bool { self.busy }
-        pub fn rssi_dbm(&self) -> i32 { if self.audio_open() { -67 } else { -120 } }
+        pub fn rssi_dbm(&self) -> i32 {
+            match unsafe { PREVIEW_DBM } {
+                Some(d) => d,
+                None => if self.audio_open() { -67 } else { -120 },
+            }
+        }
         pub fn rssi_open(&self) -> bool { false }
+        /// AUTO squelch: noise at -122 dBm, opening 8 dB above it.
+        pub fn squelch_marks_dbm(&self) -> (i16, i16) { (-114, -122) }
         pub fn rx_blink_on(&self) -> bool { false }
         pub fn side_channel_num(&self, _i: usize) -> u16 { 0 }
         pub fn side_freq_dir(&self, i: usize) -> u8 { if self.busy { [1, 2][i] } else { 0 } }
@@ -88,6 +98,7 @@ pub mod app {
         pub fn chan_mode_name(&self) -> &str { "WEATHER" }
         pub fn scan_rate10(&self) -> u16 { 123 }
         pub fn scan_speed_name(&self) -> &'static str { "MED" }
+        pub fn scan_fast(&self) -> bool { true }
     }
 }
 

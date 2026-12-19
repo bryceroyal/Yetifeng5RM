@@ -122,6 +122,10 @@ pub(crate) struct MeterState {
     s_number: u8,
     over_s9: i32,
     side: Option<u8>,
+    /// Squelch on the bar, in dBm (0 = none): where it opens, and AUTO's
+    /// noise floor.
+    sq_open: i16,
+    sq_floor: i16,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1088,11 +1092,14 @@ fn meter_state(app: &app::App) -> MeterState {
             s_number: 0,
             over_s9: 0,
             side: None,
+            sq_open: 0,
+            sq_floor: 0,
         };
     }
 
     let dual = app.dual_standby_enabled();
-    if app.audio_open() {
+    let (sq_open, sq_floor) = app.squelch_marks_dbm();
+    let mut m = if app.audio_open() {
         let dbm = app.rssi_dbm();
         MeterState {
             tx: false,
@@ -1102,29 +1109,18 @@ fn meter_state(app: &app::App) -> MeterState {
             s_number: app.s_meter_s_number(),
             over_s9: app.s_meter_over_s9_dbm(),
             side: dual.then(|| app.watching_index() as u8),
+            sq_open: 0,
+            sq_floor: 0,
         }
     } else {
-        match app.last_signal_peak() {
-            Some((side, dbm)) => MeterState {
-                tx: false,
-                level: rx_meter::level_of(dbm),
-                live: false,
-                dbm: Some(dbm),
-                s_number: 0,
-                over_s9: 0,
-                side: dual.then_some(side as u8),
-            },
-            None => MeterState {
-                tx: false,
-                level: 0,
-                live: false,
-                dbm: None,
-                s_number: 0,
-                over_s9: 0,
-                side: None,
-            },
-        }
-    }
+        let last = app.last_signal_peak();
+        let mut m = rx_meter_state(last.map(|l| l.1), false);
+        m.side = last.and_then(|l| dual.then_some(l.0 as u8));
+        m
+    };
+    m.sq_open = sq_open;
+    m.sq_floor = sq_floor;
+    m
 }
 
 /// The receive meter (or, while transmitting, the mic bar) at the bottom of
@@ -1151,6 +1147,34 @@ pub(crate) fn rx_meter_state(dbm: Option<i32>, live: bool) -> MeterState {
         s_number: if live { dbm.map_or(0, rx_meter::s_number_of) } else { 0 },
         over_s9: if live { dbm.map_or(0, rx_meter::over_s9_of) } else { 0 },
         side: None,
+        sq_open: 0,
+        sq_floor: 0,
+    }
+}
+
+/// The squelch on the receive bar: a small marker above it where the
+/// squelch opens, and with AUTO a line under it, dim up to the noise floor
+/// and bright from there to the marker.
+fn draw_squelch<D>(lcd: &mut D, top: i32, open: i16, floor: i16)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let x0 = S_METER_BAR_X;
+    let w = S_METER_SEGS as i32 * SEG_PITCH;
+    fill(lcd, x0 - 2, top, w + 4, 3, BG());
+    fill(lcd, x0, top + METER_H - 1, w, 1, BG());
+    if open == 0 {
+        return;
+    }
+    let xo = x0 + rx_meter::x_of(open as i32);
+    fill(lcd, xo - 2, top, 5, 1, ACCENT());
+    fill(lcd, xo - 1, top + 1, 3, 1, ACCENT());
+    fill(lcd, xo, top + 2, 1, 1, ACCENT());
+    if floor != 0 {
+        let xf = x0 + rx_meter::x_of(floor as i32);
+        let y = top + METER_H - 1;
+        fill(lcd, x0, y, xf - x0, 1, DIM());
+        fill(lcd, xf, y, xo - xf + 1, 1, ACCENT());
     }
 }
 
@@ -1222,6 +1246,11 @@ pub(crate) fn draw_meter_at<D>(
             baseline,
             if state.live { FG() } else { DIM() },
         );
+    }
+    if mode_changed
+        || prev.map_or(true, |p| (p.sq_open, p.sq_floor) != (state.sq_open, state.sq_floor))
+    {
+        draw_squelch(lcd, top, state.sq_open, state.sq_floor);
     }
     if level_changed {
         if state.live {

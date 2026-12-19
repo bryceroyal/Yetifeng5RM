@@ -28,6 +28,18 @@ pub const SEG_MAX_H: i32 = 10;
 /// The bar's left edge.
 pub const BAR_X: i32 = SCREEN_W - MARGIN - SEGS as i32 * SEG_PITCH + 1;
 
+/// Pixels from the bar's left edge to where `dbm` falls on it, between
+/// segment centres: 5 px per segment, so about 1.2 dB a pixel up to S9 and
+/// 2 dB above it.
+pub fn x_of(dbm: i32) -> i32 {
+    let p = if dbm <= -93 {
+        2 + (dbm + 141) * 40 / 48
+    } else {
+        42 + (dbm + 93) / 2
+    };
+    p.clamp(0, SEGS as i32 * SEG_PITCH - 2)
+}
+
 /// Height of segment `i` of a bar.
 pub fn seg_h(i: u8) -> i32 {
     (i as i32 + 1).min(SEG_MAX_H)

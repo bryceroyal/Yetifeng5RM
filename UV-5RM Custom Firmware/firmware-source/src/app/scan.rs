@@ -20,6 +20,10 @@ const SCAN_DWELL_MS: u32 = 90;
 const SCAN_START_MS: u32 = 400;
 /// The squelch must stay open this long before the scan stops.
 const SCAN_CONFIRM_MS: u32 = 15;
+/// A channel that passes the quick check is read again this much later
+/// before it gets the full dwell: a band switch can leave the first
+/// reading unsettled.
+const RECHECK_MS: u32 = 10;
 /// Uptime ticks (100 us) per ms.
 const T_MS: u32 = 10;
 
@@ -36,10 +40,10 @@ pub(super) struct ScanState {
     phase: ScanPhase,
     up: bool,
     dwell_ticks: u16,
-    /// While scanning: the uptime of the hop, whether the quick check has
-    /// passed, and when the squelch first opened.
+    /// While scanning: the uptime of the hop, how many quick checks have
+    /// passed (two before the full dwell), and when the squelch first opened.
     wait_until: u32,
-    checked: bool,
+    checks: u8,
     open_at: Option<u32>,
     /// Hops counted for the speed readout, and the last rate in tenths
     /// of a channel per second.
@@ -60,7 +64,7 @@ impl ScanState {
             up: true,
             dwell_ticks: 0,
             wait_until: 0,
-            checked: false,
+            checks: 0,
             open_at: None,
             hops: 0,
             rate_at: 0,
@@ -123,8 +127,36 @@ pub(super) fn enter(app: &mut App, syst: &mut SYST) {
     app.sync_watching_to_master(syst);
 }
 
+/// AUTO squelch floors learned while scanning, until power-off: one per
+/// 12.5 kHz of frequency (VHF and UHF each wrapping every 1.6 MHz; channels
+/// on the same frequency share one), and one per frequency range as the starting point
+/// for a frequency not yet read. 0 = not measured. Kept outside the app
+/// area so it can't move it.
+#[link_section = ".theme.floors"]
+static mut FLOORS: [u8; 256 + 4] = [0; 256 + 4];
+
+pub(super) fn clear_floors() {
+    unsafe { (*core::ptr::addr_of_mut!(FLOORS)).fill(0) }
+}
+
+/// The current frequency's and frequency range's places in FLOORS.
+fn floor_slots(app: &App) -> (usize, usize) {
+    let hz = app.sides[app.master].rx_freq_hz;
+    let mhz = hz / 1_000_000;
+    let bin = (hz / 12_500) as usize & 127 | if mhz < 300 { 0 } else { 128 };
+    let range = 256 + if mhz < 200 { 0 } else if mhz < 300 { 1 } else if mhz < 400 { 2 } else { 3 };
+    (bin, range)
+}
+
 fn hop(app: &mut App, syst: &mut SYST) {
     let up = app.scan.up;
+    let floors = unsafe { &mut *core::ptr::addr_of_mut!(FLOORS) };
+    let (bin, range) = floor_slots(app);
+    let f = app.radio.auto_floor();
+    if f != 0 {
+        floors[bin] = f;
+        floors[range] = f;
+    }
     match app.sides[app.master].vfo_chan {
         ChVfoMode::Channel => {
             let from = app.sides[app.master].channel_num;
@@ -148,9 +180,14 @@ fn hop(app: &mut App, syst: &mut SYST) {
             s.refresh_cfg_freqs();
         }
     }
+    let (bin, range) = floor_slots(app);
+    app.radio.auto_seed = match floors[bin] {
+        0 => floors[range],
+        f => f,
+    };
     app.scan.phase = ScanPhase::Scanning;
     app.scan.open_at = None;
-    app.scan.checked = false;
+    app.scan.checks = 0;
     app.apply_watching_to_radio(syst);
     let now = crate::hal::uptime::now32();
     app.scan.wait_until = now;
@@ -196,13 +233,20 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
             if (since as i32) < 0 {
                 return;
             }
-            if !app.scan.checked {
+            if app.scan.checks < 2 {
                 let (quick, margin, _) = SPEEDS[app.scan.speed as usize % SPEEDS.len()];
-                if since < quick * T_MS {
+                if since < (quick + app.scan.checks as u32 * RECHECK_MS) * T_MS {
                     return;
                 }
-                app.scan.checked = true;
-                if !app.radio.rssi_maybe_signal(syst, margin) {
+                app.scan.checks += 1;
+                let maybe = app.radio.rssi_maybe_signal(syst, margin);
+                // Only the first reading teaches AUTO: right after a jump
+                // between VHF and UHF it reads higher than the recheck, and
+                // the floor has to match the reading the skip is decided on.
+                if app.scan.checks == 1 {
+                    app.radio.auto_scan_sample(syst);
+                }
+                if !maybe {
                     hop(app, syst);
                     return;
                 }

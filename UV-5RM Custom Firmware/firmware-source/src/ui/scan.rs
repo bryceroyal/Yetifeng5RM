@@ -31,20 +31,22 @@ struct Snapshot {
 pub(crate) struct Cache {
     snap: Option<Snapshot>,
     meter: Option<super::standby::MeterState>,
-    /// Uptime of the last update, and the speed readout shown.
+    /// Uptime of the last update (channel and frequency, then the meter),
+    /// and the speed readout shown.
     drawn_at: u32,
+    meter_at: u32,
     rate: Option<(u16, &'static str)>,
 }
 
 impl Cache {
     pub fn new() -> Self {
-        Cache { snap: None, meter: None, drawn_at: 0, rate: None }
+        Cache { snap: None, meter: None, drawn_at: 0, meter_at: 0, rate: None }
     }
 }
 
-/// While scanning, the channel and frequency update at most this often (in
-/// 100 us ticks) so drawing doesn't hold the scan up; values in between are
-/// skipped. Everything is drawn over in place, never blanked first.
+/// While scanning, the channel, frequency and meter update at most this
+/// often (in 100 us ticks) so drawing doesn't hold the scan up; values in
+/// between are skipped. Stopped on a signal, the meter is live again. Everything is drawn over in place, never blanked first.
 const REDRAW_TICKS: u32 = 2500;
 
 pub fn draw_scan<D>(lcd: &mut D, app: &app::App, cache: &mut Cache)
@@ -92,7 +94,10 @@ where
         cache.rate = Some(rate);
     }
 
-    super::standby::draw_meter(lcd, app, &mut cache.meter, first);
+    if first || !app.scan_fast() || now.wrapping_sub(cache.meter_at) >= REDRAW_TICKS {
+        super::standby::draw_meter(lcd, app, &mut cache.meter, first);
+        cache.meter_at = now;
+    }
 }
 
 fn full_redraw<D>(lcd: &mut D, app: &app::App)
