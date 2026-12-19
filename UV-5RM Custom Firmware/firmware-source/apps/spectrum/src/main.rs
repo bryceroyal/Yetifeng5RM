@@ -1138,6 +1138,10 @@ fn draw_status(api: &Api, st: &mut State) {
     text_line(api, LINE2_Y, &line2, GRAY);
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

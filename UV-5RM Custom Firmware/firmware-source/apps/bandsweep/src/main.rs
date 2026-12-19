@@ -15,6 +15,10 @@ pub extern "C" fn app_entry(api: &Api, ev: AppEvent) -> AppResult {
     logic::entry(api, ev)
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

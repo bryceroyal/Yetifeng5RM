@@ -443,6 +443,10 @@ fn draw_freq(api: &Api, found_freq_word: u32) {
     text(api, 4, FREQ_Y, &buf[..n], WHITE, BLACK, F9);
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

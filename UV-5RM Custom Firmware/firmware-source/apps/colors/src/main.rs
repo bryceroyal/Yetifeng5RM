@@ -179,6 +179,10 @@ fn draw(api: &Api, page: u8) {
     (api.fill_rect)(0, HEADER_H + ROWS as i16 * ROW_H, 160, 4, BLACK);
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

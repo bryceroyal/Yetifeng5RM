@@ -2,6 +2,9 @@
 #![no_main]
 
 mod app;
+/// Small memory routines in place of the library's large ones.
+#[path = "../tinymem.rs"]
+mod tinymem;
 mod board;
 mod cps;
 mod device;
