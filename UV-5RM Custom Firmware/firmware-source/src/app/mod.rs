@@ -982,6 +982,15 @@ impl<'a> App<'a> {
     pub fn poll_scan(&mut self, syst: &mut SYST) {
         scan::poll(self, syst);
     }
+    pub fn scan_fast(&self) -> bool {
+        scan::fast(self)
+    }
+    pub fn scan_speed_name(&self) -> &'static str {
+        scan::speed_name(self)
+    }
+    pub fn scan_rate10(&self) -> u16 {
+        scan::rate10(self)
+    }
     pub fn scan_direction_up(&self) -> bool {
         scan::direction_up(self)
     }
