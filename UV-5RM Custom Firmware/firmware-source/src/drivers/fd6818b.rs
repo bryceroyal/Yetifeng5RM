@@ -517,6 +517,9 @@ const DAC_GAIN: u16 = 10;
 const RX_LEVEL_BELOW_CAL: u8 = 20;
 
 pub struct Fd6818<'a> {
+    /// The squelch's close threshold, on the RSSI register's scale: a
+    /// scan skips a channel whose RSSI is clearly below it.
+    pub sq_th_out: u8,
     gpioa: &'a pac::Gpioa,
     gpioc: &'a pac::Gpioc,
     xtal_adjust: u8,
@@ -553,6 +556,7 @@ impl<'a> Fd6818<'a> {
             pa_target: 100,
             rx_match_bit: SubaudioMatchBit::Ctcss,
             squelch_cal: SquelchCal::DEFAULT,
+            sq_th_out: 0,
             tone_active: false,
             current_wide: true,
             band_uhf: true,
@@ -1343,6 +1347,7 @@ impl<'a> Fd6818<'a> {
                 (th, th.saturating_sub(3))
             }
         };
+        self.sq_th_out = th_out;
         self.write_reg(
             syst,
             REG_SQUELCH,

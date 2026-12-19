@@ -462,6 +462,12 @@ fn main() -> ! {
 
         let running_app = matches!(app.mode(), app::Mode::External(_));
 
+        // Scanning: read the squelch and step on every pass, not every fifth.
+        if fast_tick % 5 != 0 && app.scan_fast() {
+            app.poll_squelch(&mut cp.SYST, 2);
+            app.poll_scan(&mut cp.SYST);
+        }
+
         if fast_tick % 5 == 0 {
             let rx_active = app.rssi_open() || app.audio_open();
             if !app.is_transmitting()
@@ -501,6 +507,7 @@ fn main() -> ! {
             if !app.is_transmitting()
                 && !app.power_save_is_asleep()
                 && !running_app
+                && !app.scan_fast()
             {
                 let rssi = app.radio_mut().rssi(&mut cp.SYST);
                 app.set_rssi_raw(rssi as u8);
@@ -513,7 +520,16 @@ fn main() -> ! {
         }
 
         fast_tick = fast_tick.wrapping_add(1);
-        delay_ms(2);
+        if app.scan_fast() {
+            // Scanning: spend the pause checking the scan, so a hop happens
+            // the moment it is due rather than up to 2 ms later.
+            let t0 = hal::uptime::now32();
+            while app.scan_fast() && hal::uptime::now32().wrapping_sub(t0) < 20 {
+                app.poll_scan(&mut cp.SYST);
+            }
+        } else {
+            delay_ms(2);
+        }
     }
 }
 

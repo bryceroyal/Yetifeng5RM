@@ -5,9 +5,23 @@ use cortex_m::peripheral::SYST;
 
 const SCAN_LOST_TIME_TICKS: u16 = 100; // 5.0s: (50 @ 100ms)
 const SCAN_FIND_TIME_TICKS: u16 = 20; // 1.0s: (10 @ 100ms)
-const SCAN_STEP_DWELL_TICKS: u16 = 4; // 200ms
-const SCAN_START_DWELL_TICKS: u16 = 8; // 400ms
-const SQUELCH_DEBOUNCE_TICKS: u8 = 3;
+/// Two stages after each hop: at the quick check the RSSI is read, and a
+/// channel clearly below the squelch threshold is skipped at once; any other
+/// is given up to the full dwell for the squelch to open.
+///
+/// Speeds, cycled with the VFO/MR key: the quick check (ms after the hop),
+/// how far below the squelch's close threshold a reading may be and still
+/// get the full dwell, and the name shown. SLOW lets every channel through
+/// to the full dwell, for weak or marginal signals.
+const SPEEDS: [(u32, u16, &str); 3] = [(90, 255, "SLOW"), (25, 5, "MED"), (5, 3, "FAST")];
+const SPEED_DEFAULT: u8 = 1;
+/// 70 ms reliably caught a strong signal; 20 ms of margin for weak ones.
+const SCAN_DWELL_MS: u32 = 90;
+const SCAN_START_MS: u32 = 400;
+/// The squelch must stay open this long before the scan stops.
+const SCAN_CONFIRM_MS: u32 = 15;
+/// Uptime ticks (100 us) per ms.
+const T_MS: u32 = 10;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScanPhase {
@@ -22,7 +36,18 @@ pub(super) struct ScanState {
     phase: ScanPhase,
     up: bool,
     dwell_ticks: u16,
-    sq_debounce: u8,
+    /// While scanning: the uptime of the hop, whether the quick check has
+    /// passed, and when the squelch first opened.
+    wait_until: u32,
+    checked: bool,
+    open_at: Option<u32>,
+    /// Hops counted for the speed readout, and the last rate in tenths
+    /// of a channel per second.
+    hops: u16,
+    rate_at: u32,
+    rate10: u16,
+    /// Index into SPEEDS; kept from one scan to the next until power-off.
+    speed: u8,
 }
 
 impl ScanState {
@@ -31,7 +56,13 @@ impl ScanState {
             phase: ScanPhase::Scanning,
             up: true,
             dwell_ticks: 0,
-            sq_debounce: 0,
+            wait_until: 0,
+            checked: false,
+            open_at: None,
+            hops: 0,
+            rate_at: 0,
+            rate10: 0,
+            speed: SPEED_DEFAULT,
         }
     }
 }
@@ -89,11 +120,12 @@ pub(super) fn enter(app: &mut App, syst: &mut SYST) {
         return;
     }
 
+    let now = crate::hal::uptime::now32();
     app.scan = ScanState {
-        phase: ScanPhase::Scanning,
-        up: true,
-        dwell_ticks: SCAN_START_DWELL_TICKS,
-        sq_debounce: 0,
+        wait_until: now.wrapping_add(SCAN_START_MS * T_MS),
+        rate_at: now,
+        speed: app.scan.speed,
+        ..ScanState::new()
     };
     app.mode = Mode::Scan;
     app.input.clear();
@@ -126,9 +158,31 @@ fn hop(app: &mut App, syst: &mut SYST) {
         }
     }
     app.scan.phase = ScanPhase::Scanning;
-    app.scan.dwell_ticks = SCAN_STEP_DWELL_TICKS;
-    app.scan.sq_debounce = 0;
+    app.scan.open_at = None;
+    app.scan.checked = false;
     app.apply_watching_to_radio(syst);
+    let now = crate::hal::uptime::now32();
+    app.scan.wait_until = now;
+    // Speed readout: hops over each 2 s, in tenths per second.
+    app.scan.hops += 1;
+    if now.wrapping_sub(app.scan.rate_at) >= 2000 * T_MS {
+        app.scan.rate10 = app.scan.hops * 5;
+        app.scan.hops = 0;
+        app.scan.rate_at = now;
+    }
+}
+
+pub(super) fn speed_name(app: &App) -> &'static str {
+    SPEEDS[app.scan.speed as usize % SPEEDS.len()].2
+}
+
+pub(super) fn rate10(app: &App) -> u16 {
+    app.scan.rate10
+}
+
+/// Scanning between channels: poll every main-loop pass, not every fifth.
+pub(super) fn fast(app: &App) -> bool {
+    app.mode == Mode::Scan && app.scan.phase == ScanPhase::Scanning
 }
 
 fn exit(app: &mut App, syst: &mut SYST) {
@@ -145,14 +199,31 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
 
     match app.scan.phase {
         ScanPhase::Scanning => {
-            if app.scan.dwell_ticks > 0 {
-                app.scan.dwell_ticks -= 1;
+            let now = crate::hal::uptime::now32();
+            let since = now.wrapping_sub(app.scan.wait_until);
+            // The first scan step starts SCAN_START_MS ahead.
+            if (since as i32) < 0 {
                 return;
             }
-            if squelch_open {
-                if app.scan.sq_debounce < SQUELCH_DEBOUNCE_TICKS {
-                    app.scan.sq_debounce += 1;
+            if !app.scan.checked {
+                let (quick, margin, _) = SPEEDS[app.scan.speed as usize % SPEEDS.len()];
+                if since < quick * T_MS {
                     return;
+                }
+                app.scan.checked = true;
+                if !app.radio.rssi_maybe_signal(syst, margin) {
+                    hop(app, syst);
+                    return;
+                }
+            }
+            if squelch_open {
+                match app.scan.open_at {
+                    None => {
+                        app.scan.open_at = Some(now);
+                        return;
+                    }
+                    Some(t) if now.wrapping_sub(t) < SCAN_CONFIRM_MS * T_MS => return,
+                    _ => {}
                 }
                 match app.settings.scan_mode {
                     0 => {
@@ -170,7 +241,10 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
                 }
                 return;
             }
-            hop(app, syst);
+            app.scan.open_at = None;
+            if since >= SCAN_DWELL_MS * T_MS {
+                hop(app, syst);
+            }
         }
         // Fixed hold, then move on regardless of whether the carrier is
         // still present ("Time" mode).
@@ -215,6 +289,9 @@ pub(super) fn dispatch(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
         (KeyEventKind::Single, KeyId::Down) => {
             app.scan.up = false;
             hop(app, syst);
+        }
+        (KeyEventKind::Single, KeyId::Vm) => {
+            app.scan.speed = (app.scan.speed + 1) % SPEEDS.len() as u8;
         }
         // The Search (green) key stops the scan, then does its BND-SH function,
         // unless that is Scan, which would only start it again.

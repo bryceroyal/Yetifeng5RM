@@ -867,6 +867,12 @@ impl<'a> Radio<'a> {
         self.fd6818.get_rssi(syst)
     }
 
+    /// For scanning: false when the RSSI is clearly below the squelch's
+    /// close threshold, so the channel can't open.
+    pub fn rssi_maybe_signal(&mut self, syst: &mut SYST, margin: u16) -> bool {
+        self.fd6818.get_rssi(syst) + margin >= self.fd6818.sq_th_out as u16
+    }
+
     pub fn set_agc_fix(&mut self, syst: &mut SYST, rank: Option<u8>) {
         self.fd6818.set_agc_fix(syst, rank);
     }

@@ -85,6 +85,8 @@ pub mod app {
         pub fn watching_channel_num(&self) -> u16 { 11 }
         pub fn watching_freq_hz(&self) -> u32 { 162_400_000 }
         pub fn chan_mode_name(&self) -> &str { "WEATHER" }
+        pub fn scan_rate10(&self) -> u16 { 123 }
+        pub fn scan_speed_name(&self) -> &'static str { "MED" }
     }
 }
 

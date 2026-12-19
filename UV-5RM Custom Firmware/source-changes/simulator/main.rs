@@ -14,6 +14,13 @@ use std::fmt::Write as _;
 
 #[path = "../../firmware-source/apps/rptfind/src/logic.rs"]
 mod rptfind;
+/// The firmware's clock, for screens that throttle redraws.
+mod hal {
+    pub mod uptime {
+        pub fn now32() -> u32 { 0 }
+    }
+}
+
 #[path = "../../firmware-source/apps/bandsweep/src/logic.rs"]
 mod bandsweep;
 #[path = "../../firmware-source/apps/foxhunt/src/logic.rs"]
