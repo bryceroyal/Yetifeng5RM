@@ -59,7 +59,7 @@ const WF_SWEEPS_PER_ROW: u8 = 2;
 const CHANNEL_HZ: u32 = 12_500;
 
 const MAX_BINS: usize = 128;
-const HIST: usize = 192;
+const HIST: usize = 160;
 
 const SCAN_STEPS_HZ: [u32; 15] = [
     10, 100, 500, 1_000, 2_500, 5_000, 6_250, 8_330, 10_000, 12_500, 15_000,
@@ -121,8 +121,8 @@ struct State {
     release_level: u16,
     trigger_margin_db: i16,
 
-    /// Readings per raw level, for the noise floor. Raw 191 is +21 dBm, far
-    /// above anything the receiver reports, so higher readings share the top.
+    /// Readings per raw level, for the noise floor. Raw 159 is -11 dBm, above
+    /// the graph's highest ceiling (-20 dBm), so stronger readings share the top.
     hist: [u8; HIST],
     sweep_samples: u16,
     sweep_max: u16,
@@ -162,6 +162,9 @@ struct State {
     wf_fill: u8,
     /// Sweeps already in the newest waterfall row.
     wf_merged: u8,
+    /// Waterfall rows to redraw, from the newest: all after a new row, one
+    /// after a sweep folded into the newest, none when it hasn't changed.
+    wf_redraw: u8,
     /// Columns with a programmed channel under them, one bit each.
     marks: [u8; SCREEN_W / 8],
     marks_dirty: bool,
@@ -215,6 +218,7 @@ static mut STATE: State = State {
     wf_head: 0,
     wf_fill: 0,
     wf_merged: 0,
+    wf_redraw: WF_H as u8,
     marks: [0; SCREEN_W / 8],
     marks_dirty: true,
     dirty: true,
@@ -232,6 +236,15 @@ fn wf() -> &'static mut [u8; WF_POOL] {
 }
 
 static mut API_PTR: *const Api = core::ptr::null();
+
+/// Fills `a` with `v`. Volatile writes keep the compiler from turning this
+/// back into a call to the runtime's memset/memclr, which cost 390 bytes.
+#[inline(never)]
+fn fill<T: Copy>(a: &mut [T], v: T) {
+    for e in a.iter_mut() {
+        unsafe { core::ptr::write_volatile(e, v) };
+    }
+}
 
 fn state() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
@@ -292,17 +305,18 @@ impl State {
     }
 
     fn relaunch(&mut self) {
-        self.rssi_bins = [0; MAX_BINS];
+        fill(&mut self.rssi_bins, 0);
         self.scan_pos = 0;
         self.peak_valid = false;
         self.peak_rssi = 0;
         self.peak_age = 0;
-        self.peak_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+        fill(&mut self.peak_y, GRAPH_BOTTOM as u8);
         self.noise_max_raw = 0;
         self.parked_floor_raw = 0;
         self.wf_head = 0;
         self.wf_fill = 0;
         self.wf_merged = 0;
+        self.wf_redraw = WF_H as u8;
         self.marks_dirty = true;
         self.reset_histogram();
         self.dirty = true;
@@ -328,8 +342,10 @@ impl State {
         let merge = self.wf_merged > 0 && self.wf_merged < WF_SWEEPS_PER_ROW;
         if merge {
             self.wf_merged += 1;
+            self.wf_redraw = self.wf_redraw.max(1);
         } else {
             self.wf_merged = 1;
+            self.wf_redraw = WF_H as u8;
             self.wf_head = ((self.wf_head as usize + 1) % rows) as u8;
             if (self.wf_fill as usize) < rows {
                 self.wf_fill += 1;
@@ -359,7 +375,7 @@ impl State {
     }
 
     fn reset_histogram(&mut self) {
-        self.hist = [0; HIST];
+        fill(&mut self.hist, 0);
         self.sweep_samples = 0;
         self.sweep_max = 0;
         self.sweep_max_bin = 0;
@@ -450,7 +466,7 @@ fn enter(api: &Api) -> AppResult {
     st.listen_inhibit = false;
     st.entering_freq = false;
     st.input.clear();
-    st.trace_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+    fill(&mut st.trace_y, GRAPH_BOTTOM as u8);
     st.centre_window(centre);
     st.relaunch();
     st.full_redraw = true;
@@ -555,17 +571,20 @@ fn pick_channel(api: &Api, st: &State, bin: u16) -> (u32, bool) {
 
 /// Marks the columns that have a programmed channel under them.
 fn find_marks(api: &Api, st: &mut State) {
-    st.marks = [0; SCREEN_W / 8];
+    fill(&mut st.marks, 0);
     let lo = st.window_start_hz;
     // Bin b's column is b * (W - 1) / (bins - 1); a channel inside a bin is
     // placed between columns by how far into the window it is.
     let width = (st.bins() as u32 - 1).max(1) * st.scan_step_hz();
     let span = st.span_hz();
-    let mut ch = [0u8; 32];
+    // Filled by every successful read; left uninitialised so making it
+    // isn't a call to the runtime's memclr.
+    let mut raw = [core::mem::MaybeUninit::<u8>::uninit(); 32];
     for num in 0..1000u16 {
-        if !(api.chan_read)(num, ch.as_mut_ptr(), 32) {
+        if !(api.chan_read)(num, raw.as_mut_ptr() as *mut u8, 32) {
             continue;
         }
+        let ch = unsafe { &*(raw.as_ptr() as *const [u8; 32]) };
         let bcd = |b: u8| ((b >> 4) * 10 + (b & 0x0F)) as u32;
         let hz = (bcd(ch[3]) * 1_000_000 + bcd(ch[2]) * 10_000 + bcd(ch[1]) * 100 + bcd(ch[0])) * 10;
         if hz < lo || hz - lo >= span {
@@ -770,7 +789,7 @@ fn change_ceiling(st: &mut State, up: bool) {
         (st.rssi_ceiling - RSSI_CEILING_STEP).max(RSSI_CEILING_MIN)
     };
     st.apply_trigger();
-    st.peak_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+    fill(&mut st.peak_y, GRAPH_BOTTOM as u8);
     st.dirty = true;
 }
 
@@ -832,19 +851,22 @@ fn commit_freq(api: &Api, st: &mut State) {
     st.sweep_start_100us = (api.uptime_100us)();
 }
 
+/// A line of text: 32 characters is the screen's width in the 5x8 font.
+/// Left uninitialised (only the `n` bytes written are ever read), so making
+/// one costs nothing rather than a call to the runtime's memclr.
 struct Buf {
-    b: [u8; 40],
+    b: [core::mem::MaybeUninit<u8>; 32],
     n: usize,
 }
 
 impl Buf {
     fn new() -> Buf {
-        Buf { b: [0; 40], n: 0 }
+        Buf { b: [core::mem::MaybeUninit::uninit(); 32], n: 0 }
     }
 
     fn ch(&mut self, c: u8) {
         if self.n < self.b.len() {
-            self.b[self.n] = c;
+            self.b[self.n] = core::mem::MaybeUninit::new(c);
             self.n += 1;
         }
     }
@@ -877,7 +899,8 @@ impl Buf {
     }
 
     fn as_slice(&self) -> &[u8] {
-        &self.b[..self.n]
+        // The first `n` bytes have all been written by `ch`.
+        unsafe { core::slice::from_raw_parts(self.b.as_ptr() as *const u8, self.n) }
     }
 }
 
@@ -963,7 +986,7 @@ fn render_waterfall(api: &Api, st: &State) {
     let bins = st.bins() as usize;
     let mut y = WF_TOP;
 
-    for i in 0..rows {
+    for i in 0..rows.min(st.wf_redraw as usize) {
         if i < st.wf_fill as usize {
             let r = (st.wf_head as usize + rows - i) % rows;
             let base = r * stride;
@@ -978,7 +1001,7 @@ fn render_waterfall(api: &Api, st: &State) {
                 row[x] = WF_PALETTE[idx as usize];
             }
         } else {
-            row.fill(BLACK);
+            fill(row, BLACK);
         }
         for _ in 0..rh {
             (api.blit)(0, y, SCREEN_W as u16, 1, row.as_ptr());
@@ -1008,12 +1031,14 @@ fn draw(api: &Api) -> AppResult {
     if st.full_redraw {
         (api.fill_rect)(0, 0, SCREEN_W as u16, 128, BLACK);
         st.full_redraw = false;
+        st.wf_redraw = WF_H as u8;
         st.bottom = 0;
     }
 
     recompute_trace(st);
     render_graph(api, st);
     render_waterfall(api, st);
+    st.wf_redraw = 0;
     draw_header(api, st);
     draw_status(api, st);
 
@@ -1041,7 +1066,8 @@ const BOTTOM_Y: i16 = WF_TOP + WF_H as i16;
 
 fn draw_status(api: &Api, st: &mut State) {
     let mode = if st.entering_freq { 2 } else if st.listening { 1 } else { 0 };
-    if mode != st.bottom {
+    let fresh = mode != st.bottom;
+    if fresh {
         (api.fill_rect)(0, BOTTOM_Y, SCREEN_W as u16, 128 - BOTTOM_Y as u16, BLACK);
         st.bottom = mode;
         st.meter.drawn = false;
@@ -1057,9 +1083,12 @@ fn draw_status(api: &Api, st: &mut State) {
         // The main screen's meter, and the frequency below it.
         let dbm = rssi_to_dbm(st.listen_rssi) as i16;
         (api.draw_meter)(&mut st.meter, BOTTOM_Y, dbm, 0);
-        line1.s(b"RX ");
-        line1.freq(api, st.listen_hz);
-        text_line(api, LINE2_Y, &line1, TRACE);
+        // Once per listen: the meter redraws only what changes.
+        if fresh {
+            line1.s(b"RX ");
+            line1.freq(api, st.listen_hz);
+            text_line(api, LINE2_Y, &line1, TRACE);
+        }
         return;
     } else if st.peak_valid {
         line1.s(b"P ");
