@@ -179,6 +179,19 @@ impl<'a> Storage<'a> {
         flash_map::Channel::from_bytes(&buf)
     }
 
+    /// For searching the channel list with one read per slot: the slot's
+    /// band mask and flags byte, or None if it is empty.
+    pub fn channel_bands_flags(&mut self, num: u16) -> Option<(u16, u8)> {
+        let addr = addr::CHAN_ADDR + num as u32 * addr::CHAN_SIZE;
+        let mut buf = [0u8; addr::CHAN_SIZE as usize];
+        self.norflash.read_bytes(addr, &mut buf);
+        if buf.iter().all(|&b| b == 0xFF) {
+            None
+        } else {
+            Some((u16::from_le_bytes([buf[17], buf[18]]), buf[15]))
+        }
+    }
+
     pub fn is_channel_empty(&mut self, num: u16) -> bool {
         let addr = addr::CHAN_ADDR + num as u32 * addr::CHAN_SIZE;
         let mut buf = [0u8; addr::CHAN_SIZE as usize];

@@ -118,13 +118,40 @@ fn range_valid(lo: u32, hi: u32) -> bool {
 }
 
 /// Whether channel `num` (a flash slot, from 0) is in the selected band.
-pub(super) fn contains(app: &mut App, num: u16) -> bool {
+/// The flags byte of slot `num` if it holds a channel in the selected band.
+/// Each slot is read from flash once.
+pub(super) fn usable(app: &mut App, num: u16) -> Option<u8> {
     let mode = app.chan_mode;
-    if mode == 0 || mode == CUSTOM {
-        return true;
+    let (mask, flags) = app.storage.channel_bands_flags(num)?;
+    (mode == 0 || mode == CUSTOM || mask & 1 << (mode - 1) != 0).then_some(flags)
+}
+
+/// The next usable slot after `from` within `lo..=hi`, wrapping round; with
+/// `scan`, only channels marked for scanning. `from` itself comes last.
+pub(super) fn next_in_band(
+    app: &mut App,
+    from: u16,
+    up: bool,
+    scan: bool,
+    lo: u16,
+    hi: u16,
+) -> Option<u16> {
+    let mut n = from;
+    for _ in lo..=hi {
+        n = if up {
+            if n >= hi || n < lo { lo } else { n + 1 }
+        } else if n <= lo || n > hi {
+            hi
+        } else {
+            n - 1
+        };
+        if let Some(flags) = usable(app, n) {
+            if !scan || flags & crate::flash_map::FLAG_SCAN_ADD != 0 {
+                return Some(n);
+            }
+        }
     }
-    let mask = (app.storage.read_channel(num).decoder_code >> 8) as u16;
-    mask & 1 << (mode - 1) != 0
+    None
 }
 
 pub(super) fn is_custom(mode: u8) -> bool {
@@ -132,7 +159,7 @@ pub(super) fn is_custom(mode: u8) -> bool {
 }
 
 fn first_channel(app: &mut App) -> Option<u16> {
-    (0..=MAX_CHANNEL_NUM).find(|&n| !app.storage.is_channel_empty(n) && contains(app, n))
+    next_in_band(app, MAX_CHANNEL_NUM, true, false, 0, MAX_CHANNEL_NUM)
 }
 
 pub(super) fn open_menu(app: &mut App) {
@@ -169,7 +196,7 @@ fn select(app: &mut App, syst: &mut SYST, mode: u8, then_scan: bool) {
     }
 
     let current = app.sides[app.master].channel_num;
-    let keep = !app.storage.is_channel_empty(current) && contains(app, current);
+    let keep = usable(app, current).is_some();
     let target = if keep { Some(current) } else { first_channel(app) };
     match target {
         Some(num) => {

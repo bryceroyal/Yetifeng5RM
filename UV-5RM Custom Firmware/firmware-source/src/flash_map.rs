@@ -153,6 +153,9 @@ impl SubaudioCode {
     }
 }
 
+/// Channel flags byte (offset 15): marked for scanning.
+pub const FLAG_SCAN_ADD: u8 = 0x04;
+
 #[derive(Clone, Copy)]
 pub struct Channel {
     rx_freq_bcd: [u8; 4],
@@ -246,7 +249,7 @@ impl Channel {
     }
 
     pub fn scan_add(&self) -> bool {
-        self.flags & 0x04 != 0
+        self.flags & FLAG_SCAN_ADD != 0
     }
 
     /// Voice scramble group, 0 (off) to 8, in the low byte of the unused
