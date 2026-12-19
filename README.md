@@ -18,7 +18,8 @@ internet or extra hardware.
 | **Bands** | Press Band to pick a set of channels to use and scan, like Weather, Air or your own. Make up to 16 on the PC, or type a custom range |
 | **BAND SWEEP** | Sweeps a whole band for activity |
 | **RPT FINDER** | Works out a repeater's input frequency and tone |
-| **FOX HUNT** | Signal meter and rough distance estimate for finding a transmitter |
+| **PAGER** | Receives POCSAG pager messages (512, 1200 or 2400 baud) on the main screen's frequency and lists them, numeric and text. `AUTO` finds the baud rate and the modem setting by itself, keeps the one that works and remembers it; see [PAGER](#pager). Installed in FOX HUNT's slot |
+| **FOX HUNT** | Signal meter and rough distance estimate for finding a transmitter. Not installed by default (the radio has 9 app slots); `apps/foxhunt.app` can replace any app, see FLASHING.md |
 | **SEARCH/QT SCAN** | Finds a nearby signal's frequency, or the tone on your channel; press 1 to switch |
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
@@ -174,6 +175,34 @@ screen can show, and two mock-ups show a menu and the main screen as you go. **C
 arrows add, remove and reorder themes. **Save theme to file** and **Open theme files** use the same
 `.txt` files as `themes/`. **Write to radio** replaces every theme on the radio and checks them; your
 channels and everything else stay as they are.
+
+## PAGER
+
+Set a paging frequency on the main screen, then open `PAGER`. It listens with the speaker muted
+and lists pages newest first: the pager address, then the message. Menu shows a page in full; a
+`!` after the address means some of it couldn't be corrected.
+
+- **Title row:** baud rate, modem setting (`S1` to `S8`), `W`/`N`, squelch (`Q0` to `Q9`), and
+  `AUTO` while searching or `LOCK` once a setting decodes. `MON` shows while monitoring.
+- **Counters:** `SY` syncs, `CW` codewords, `OK` good codewords, `FX` corrected.
+- **Keys:** `1` baud rate (and manual from then on), `2` steps `AUTO`, `S1` to `S8` by hand, then
+  `AUTO` again, `3` wide/narrow, `#` squelch for this session, `0` monitor, `5` reset the
+  counters. The backlight stays on while `PAGER` is open.
+- **`AUTO`:** tries one setting per transmission (or per 30 s of a carrier that stays up) until one
+  decodes, then holds it. The setting is saved, by `AUTO` or by hand, so later searches start
+  there and only try its two polarities at each baud rate. A held setting is given up only after
+  10 minutes without a page, since on a busy channel carrying other modes POCSAG pages can be far
+  apart.
+- **Text pages:** pages marked numeric that read as text are shown as text (`F0 TXT`). FLEX, used
+  for much text paging, is 4-level FSK at its common speeds, which this radio's modem can't
+  receive.
+- **Squelch:** `AUTO` tells transmissions from static by the squelch, so set it (`#`) to stay
+  closed between transmissions.
+- **Privacy:** in the US, receiving paging signals is legal, but the content of display pages is
+  private under the ECPA (tone-only pages are exempt). Keep what you see to yourself.
+
+The saved setting is a 4-byte record in the app data area at 0x196000, clear of the quick
+messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
 
 ## Settings
 

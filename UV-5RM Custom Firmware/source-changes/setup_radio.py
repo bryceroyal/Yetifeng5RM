@@ -12,7 +12,7 @@ exec(source[:source.index("def do_logo")])
 
 SLOT_BASE = 0x14C000
 LAYOUT = ["settings.app", "chanmgr.app", "searchqt.app", "spectrum.app",
-          "bandsweep.app", "foxhunt.app", "rptfinder.app", "text.app", "fm.app"]
+          "bandsweep.app", "pager.app", "rptfinder.app", "text.app", "fm.app"]
 
 port, logo_path, raw_chunk, apps_dir = sys.argv[1:]
 raw_chunk = int(raw_chunk)

@@ -9,7 +9,7 @@ APPS = [("SETTINGS", ["menu", "radio", "system"]), ("CHAN MGR", ["chanmgr"]), ("
         ("SCANQT", ["scanqt"]), ("SPECTRUM", ["spectrum"]), ("FM", ["fm"]),
         ("RPT FINDER", ["rptfind"]), ("BAND SWEEP", ["bandsweep"]), ("FOX HUNT", ["foxhunt"]),
         ("SEARCH/QT SCAN", ["qtscan2", "search2"]),
-        ("TEXT", ["textapp"]), ("SCRAMBLE LAB", ["scramblelab"]), ("TX LAB", ["txlab"])]
+        ("TEXT", ["textapp"]), ("PAGER", ["pager"]), ("SCRAMBLE LAB", ["scramblelab"]), ("TX LAB", ["txlab"])]
 
 lib = os.path.join(fw_root, "abi", "src", "lib.rs")
 build_hash = zlib.crc32(open(lib, "rb").read()) & 0xFFFFFFFF
