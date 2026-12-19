@@ -78,6 +78,13 @@ impl<'a> St7735<'a> {
         self.spi_write_byte(raw as u8);
     }
 
+    /// SLPIN/SLPOUT: the panel's own sleep, keeping its picture memory. Wait
+    /// 5 ms after either before the next command, and 120 ms after SLPOUT
+    /// before SLPIN.
+    pub fn set_sleep(&self, on: bool) {
+        self.write_command(if on { 0x10 } else { 0x11 });
+    }
+
     /// GAMSET: one of the panel's four gamma curves, 0..=3.
     pub fn set_gamma_curve(&self, curve: u8) {
         self.command(0x26, &[1 << (curve & 3)]);

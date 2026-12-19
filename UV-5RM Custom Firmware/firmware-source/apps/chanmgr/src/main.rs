@@ -305,17 +305,22 @@ fn wrap_step(cur: i32, up: bool, lo: i32, hi: i32) -> i32 {
 }
 
 fn power_norm(raw: u8) -> u8 {
-    if raw <= 2 {
+    if raw <= 3 {
         raw
     } else {
         0
     }
 }
 
+/// Stored power values are 0 HIGH, 1 LOW, 2 MID, 3 VLOW; the editor steps
+/// through them weakest first. Maps a stored value to its place and back.
+const POWER_ORDER: [u8; 4] = [3, 1, 2, 0];
+
 fn power_label(raw: u8) -> &'static str {
     match raw {
         1 => "LOW",
         2 => "MID",
+        3 => "VLOW",
         _ => "HIGH",
     }
 }
@@ -554,7 +559,7 @@ fn current_value(api: &Api, edit: &ChannelEdit, field: Field) -> i32 {
             };
             (api.subaudio_index_of_code)(raw)
         }
-        Field::Power => power_norm(edit.working.tx_power) as i32,
+        Field::Power => POWER_ORDER[power_norm(edit.working.tx_power) as usize] as i32,
         Field::Wn => edit.working.wide_narrow() as i32,
         Field::ScanAdd => edit.working.scan_add() as i32,
         Field::BusyLock => edit.working.busy_lock() as i32,
@@ -577,7 +582,7 @@ fn apply(api: &Api, edit: &mut ChannelEdit, field: Field, v: i32) {
                 edit.working.tx_dcs_cts_num = code;
             }
         }
-        Field::Power => edit.working.tx_power = v as u8,
+        Field::Power => edit.working.tx_power = POWER_ORDER[(v & 3) as usize],
         Field::Wn => edit.working.set_wide_narrow(v != 0),
         Field::ScanAdd => edit.working.set_scan_add(v != 0),
         Field::BusyLock => edit.working.set_busy_lock(v != 0),
@@ -591,7 +596,8 @@ fn apply(api: &Api, edit: &mut ChannelEdit, field: Field, v: i32) {
 fn adjust(api: &Api, edit: &mut ChannelEdit, field: Field, up: bool) {
     let cur = current_value(api, edit, field);
     let new_val = match field {
-        Field::Sftd | Field::Power => clamp_step(cur, up, 0, 2),
+        Field::Sftd => clamp_step(cur, up, 0, 2),
+        Field::Power => clamp_step(cur, up, 0, 3),
         Field::RxCts | Field::TxCts => {
             wrap_step(cur, up, -1, SUBAUDIO_MAX_INDEX)
         }

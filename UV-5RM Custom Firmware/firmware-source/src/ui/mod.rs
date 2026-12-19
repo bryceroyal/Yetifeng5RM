@@ -1,6 +1,7 @@
 pub(crate) mod boot;
 pub(crate) mod cps;
 mod backdrop;
+pub mod crt;
 pub(crate) mod font;
 pub(crate) mod theme;
 mod icons;

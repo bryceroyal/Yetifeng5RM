@@ -15,7 +15,7 @@ mod ui;
 
 use at32f421_pac as pac;
 use core::fmt::Write;
-use cortex_m_rt::entry;
+use cortex_m_rt::{entry, exception};
 use panic_halt as _;
 
 use device::radio::{
@@ -31,6 +31,10 @@ const CYCLES_PER_MS: u32 = SCLK_HZ / 1_000;
 
 const TEST_FREQ_HZ: u32 = 439_500_000;
 const WIDE_BAND: bool = true;
+
+/// Only wakes the core from `hal::delay::sleep_ms`; the waiting is done there.
+#[exception]
+fn SysTick() {}
 
 fn delay_ms(ms: u32) {
     cortex_m::asm::delay(ms.saturating_mul(CYCLES_PER_MS));
@@ -427,6 +431,13 @@ fn main() -> ! {
     app.start_receiving(&mut cp.SYST);
 
     let mut ui_state = ui::UiState::new();
+    // The panel sleeps while the backlight is out on the radio's own screens;
+    // nothing is drawn then, and it wakes with a full redraw.
+    let mut panel_asleep = false;
+    // The switch-off effect in the backlight's last second; a key press or a
+    // signal cancels it with a full redraw.
+    let mut crt = ui::crt::Crt::new();
+    let mut crt_on = false;
 
     let mut cps_handshake = cps::HandshakeDetector::new();
 
@@ -500,10 +511,40 @@ fn main() -> ! {
 
             board::set_rx_led(&dp.gpioa, rx_active && !app.is_transmitting());
             board::set_tx_led(&dp.gpioa, app.is_transmitting());
-            backlight_set(
-                &dp.gpioa,
-                app.backlight_should_be_on() || app::overlay::backlight_hold(),
-            );
+            let light =
+                app.backlight_should_be_on() || app::overlay::backlight_hold();
+            let running_app = matches!(app.mode(), app::Mode::External(_));
+            if panel_asleep && (light || running_app) {
+                // Wake and redraw before the light comes on, so the old
+                // picture never shows.
+                display.as_draw_target().set_sleep(false);
+                hal::delay::sleep_ms(&mut cp.SYST, 5);
+                panel_asleep = false;
+                ui_state = ui::UiState::new();
+                ui::draw(&mut display, &mut app, &mut ui_state, &mut cp.SYST);
+            } else if !panel_asleep && !light && !running_app {
+                display.as_draw_target().set_sleep(true);
+                panel_asleep = true;
+            }
+            let fade = if running_app || app::overlay::backlight_hold() {
+                None
+            } else {
+                app.backlight_fade()
+            };
+            if crt_on && fade.is_none() {
+                crt_on = false;
+                crt = ui::crt::Crt::new();
+                if light {
+                    ui_state = ui::UiState::new();
+                }
+            }
+            match fade {
+                Some(e) => {
+                    crt_on = true;
+                    board::set_lcd_backlight_scaled(ui::crt::backlight(e));
+                }
+                None => backlight_set(&dp.gpioa, light),
+            }
         }
 
         if fast_tick % 15 == 0 {
@@ -519,7 +560,13 @@ fn main() -> ! {
             if g != 0 {
                 display.as_draw_target().set_gamma_curve(g - 1);
             }
-            ui::draw(&mut display, &mut app, &mut ui_state, &mut cp.SYST);
+            if crt_on {
+                if let Some(e) = app.backlight_fade() {
+                    ui::crt::frame(display.as_draw_target(), e, &mut crt);
+                }
+            } else if !panel_asleep {
+                ui::draw(&mut display, &mut app, &mut ui_state, &mut cp.SYST);
+            }
         }
 
         fast_tick = fast_tick.wrapping_add(1);
@@ -531,7 +578,7 @@ fn main() -> ! {
                 app.poll_scan(&mut cp.SYST);
             }
         } else {
-            delay_ms(2);
+            hal::delay::sleep_ms(&mut cp.SYST, 2);
         }
     }
 }

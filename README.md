@@ -25,8 +25,10 @@ internet or extra hardware.
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
 | **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip |
 | **Scan speeds** | While scanning, press **VFO/MR (orange key)** to switch between `SLOW` (about 10 channels a second, for weak signals), `MED` (about 30) and `FAST` (up to about 120, best on strong signals). The title bar shows the speed and the channels per second. Up/Down change direction |
+| **Battery and power** | The battery voltage reads once a second and holds steady; while transmitting it updates live, so you can see the sag under load. The processor sleeps between tasks, the screen's panel sleeps once the backlight is out, and `SAVE` ramps the receiver's naps up the longer it's quiet |
+| **RX timer** | While receiving, the top-left corner counts how long the signal has lasted, where the TX timer shows while you transmit |
 | **FM RADIO** | Themed, with a large 7-segment frequency and the same signal meter as the main screen and scans |
-| **Look and feel** | Skull start-up logo with snow falling over it, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
+| **Look and feel** | Skull start-up logo with snow falling over it, an old-CRT switch-off as the backlight times out, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 
@@ -72,7 +74,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 97532d162b7738a1
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 8be2e0103ded8277
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -155,7 +157,10 @@ GMRS channels are also in FRS and FRS GMRS MURS, and MURS channels in FRS GMRS M
 empty, ready for your own channels.
 
 Each channel's width and power follow its service's rules, as far as the radio allows. The radio has
-High (about 8 W), Mid (about 5 W) and Low (about 1 W). GMRS 1-7 are on Mid, for their 5 W limit, and
+High (about 8 W), Mid (about 5 W) and Low (about 1 W), plus VLow, a very low level for close-range
+testing (unmeasured; well below Low). Menus and the power key go weakest first: VLow, Low, Mid, High.
+VLow is stored as power value 3, which stock firmware may treat as High, so don't leave VLow channels
+in a radio you return to stock. GMRS 1-7 are on Mid, for their 5 W limit, and
 GMRS 15-22 on High; GMRS 8-14, MURS and PMR446 are on Low. GMRS 8-14 and PMR446 allow only 0.5 W,
 below the radio's lowest setting. GMRS needs an FCC licence, and PMR446 is licence-free in Europe but
 not in the US. This radio isn't type-accepted for GMRS, MURS or PMR446, so check what's legal where you
@@ -191,6 +196,11 @@ channels and everything else stay as they are.
 - **`RX DE-EMPH`** (under `AUDIO`): `ON`, the default, gives smoother received audio with less hiss.
   `OFF` gives brighter, punchier audio for weak or muffled stations. It takes effect when you
   leave `SETTINGS`.
+- **`SAVE`:** power save for the receiver, `OFF` or the longest sleep between checks, `100MS` to
+  `1.6S`. After 10 s without a key press or signal, the receiver naps between quick checks, and the
+  naps lengthen up to the chosen time by the time the backlight goes out. Each check takes about
+  30 ms, staying up longer only if something is near the squelch. A key press or signal brings it
+  straight back.
 - **`BRIGHT`** (under `DISPLAY`): backlight brightness, 1 to 8. 8, the default, is full brightness.
   The light timer still turns it off, and it comes back at the level you chose.
 - **`CONTRAST`** (under `DISPLAY`): 1 to 4, darkest to lightest. 1 to 3 give deeper blacks and warmer

@@ -141,9 +141,11 @@ pub(super) fn toggle_reverse(app: &mut App, syst: &mut SYST) {
 pub(super) fn toggle_power(app: &mut App, syst: &mut SYST) {
     let s = &mut app.sides[app.master];
     s.cfg.power = match s.cfg.power {
-        Power::High => Power::Low,
+        // Weakest to strongest, then round again.
+        Power::VeryLow => Power::Low,
         Power::Low => Power::Mid,
         Power::Mid => Power::High,
+        Power::High => Power::VeryLow,
     };
     commit_side_change(app, syst);
 }

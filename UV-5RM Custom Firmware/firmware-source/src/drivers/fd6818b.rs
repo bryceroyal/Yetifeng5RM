@@ -236,6 +236,8 @@ const PA_OFF_VALUE: u16 = 0x0022;
 const PA_GAIN_UHF: u16 = 0x00A2;
 /// PACTL on (bit7) + BK4829's VHF driver gain (bit[5:0] = 0x08).
 const PA_GAIN_VHF: u16 = 0x0088;
+/// PACTL on, driver gain at its minimum: VLOW.
+const PA_GAIN_MIN: u16 = 0x0080;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)] // power-level selection not yet exercised by the plain-FM smoke test
@@ -243,6 +245,9 @@ pub enum Power {
     Low,
     Mid,
     High,
+    /// Very low, for testing at close range: LOW's APC target over 4 with
+    /// the driver at minimum gain.
+    VeryLow,
 }
 
 /// DTMF Goertzel-style coefficient table.
@@ -624,13 +629,15 @@ impl<'a> Fd6818<'a> {
 
     /// Enables the PA stage at the calibrated APC target, paired with
     /// BK4829's fixed band-dependent driver gain.
-    pub fn pa_enable(&mut self, syst: &mut SYST, _power: Power) {
-        let gain = if self.band_uhf {
-            PA_GAIN_UHF
+    pub fn pa_enable(&mut self, syst: &mut SYST, power: Power) {
+        let (target, gain) = if power == Power::VeryLow {
+            (self.pa_target / 4, PA_GAIN_MIN)
+        } else if self.band_uhf {
+            (self.pa_target, PA_GAIN_UHF)
         } else {
-            PA_GAIN_VHF
+            (self.pa_target, PA_GAIN_VHF)
         };
-        let value = ((self.pa_target as u16) << 8) | gain;
+        let value = ((target as u16) << 8) | gain;
         self.write_reg(syst, REG_PA, value);
     }
 

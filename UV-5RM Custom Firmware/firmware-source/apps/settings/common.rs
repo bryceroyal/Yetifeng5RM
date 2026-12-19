@@ -662,8 +662,14 @@ impl SettingItem {
 }
 
 #[cfg(feature = "g_radio")]
+/// Stored power values are 0 HIGH, 1 LOW, 2 MID, 3 VLOW (the first three
+/// from the stock channel format). Menus step through them weakest first;
+/// this maps a stored value to its place and back (it is its own inverse).
+const POWER_ORDER: [u8; 4] = [3, 1, 2, 0];
+
 fn power_label(raw: u8) -> &'static str {
     match raw {
+        3 => "VLOW",
         2 => "MID",
         1 => "LOW",
         _ => "HIGH",
@@ -1244,7 +1250,7 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         #[cfg(feature = "g_radio")]
         Wn => (!st.side_cfg.wide_band) as i32,
         #[cfg(feature = "g_radio")]
-        TxPr => st.side_cfg.power_raw as i32,
+        TxPr => POWER_ORDER[(st.side_cfg.power_raw & 3) as usize] as i32,
         #[cfg(feature = "g_radio")]
         RxCts => (api.subaudio_index_of_code)(st.side_cfg.subaudio_rx_code),
         #[cfg(feature = "g_radio")]
@@ -1364,7 +1370,7 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         #[cfg(feature = "g_radio")]
         Tdr | BusyLock | TxForbid | Wn => 1 - cur,
         #[cfg(feature = "g_radio")]
-        TxPr => clamp_step(cur, up, 0, 2),
+        TxPr => clamp_step(cur, up, 0, 3),
         #[cfg(feature = "g_radio")]
         RxCts | TxCts => wrap_step(cur, up, -1, SUBAUDIO_MAX_INDEX),
         #[cfg(feature = "g_radio")]
@@ -1374,7 +1380,7 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         #[cfg(feature = "g_radio")]
         Rit => clamp_step(cur, up, -127, 127),
         #[cfg(feature = "g_radio")]
-        Save => clamp_step(cur, up, 0, 4),
+        Save => clamp_step(cur, up, 0, 6),
         #[cfg(feature = "g_radio")]
         ChDisp => clamp_step(cur, up, 0, 2),
 
@@ -1464,7 +1470,7 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         #[cfg(feature = "g_radio")]
         Wn => st.side_cfg.wide_band = v == 0,
         #[cfg(feature = "g_radio")]
-        TxPr => st.side_cfg.power_raw = v as u8,
+        TxPr => st.side_cfg.power_raw = POWER_ORDER[(v & 3) as usize],
         #[cfg(feature = "g_radio")]
         RxCts => st.side_cfg.subaudio_rx_code = (api.subaudio_code_of_index)(v),
         #[cfg(feature = "g_radio")]
@@ -1792,7 +1798,10 @@ fn value_text_for(
             },
         ),
         #[cfg(feature = "g_radio")]
-        TxPr => write_str(out, power_label(current_value(api, st, item) as u8)),
+        TxPr => write_str(
+            out,
+            power_label(POWER_ORDER[(current_value(api, st, item) & 3) as usize]),
+        ),
         #[cfg(feature = "g_radio")]
         RxCts | TxCts => {
             let v = current_value(api, st, item);
@@ -1829,7 +1838,14 @@ fn value_text_for(
             w.len
         }
         #[cfg(feature = "g_radio")]
-        Scrm | Save => {
+        Save => write_str(
+            out,
+            // The longest sleep between checks; the radio ramps up to it.
+            ["OFF", "100MS", "200MS", "300MS", "400MS", "800MS", "1.6S"]
+                [(current_value(api, st, item) as usize).min(6)],
+        ),
+        #[cfg(feature = "g_radio")]
+        Scrm => {
             let v = current_value(api, st, item);
             if v == 0 {
                 write_str(out, "OFF")

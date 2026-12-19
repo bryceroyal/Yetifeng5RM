@@ -46,6 +46,7 @@ pub(super) fn power_from_raw(tx_power: u8) -> Power {
     match tx_power {
         1 => Power::Low,
         2 => Power::Mid,
+        3 => Power::VeryLow,
         _ => Power::High,
     }
 }
@@ -55,6 +56,7 @@ pub(super) fn power_to_raw(power: Power) -> u8 {
         Power::High => 0,
         Power::Mid => 2,
         Power::Low => 1,
+        Power::VeryLow => 3,
     }
 }
 
