@@ -1,8 +1,7 @@
-use embedded_graphics::mono_font::{ascii::FONT_6X10, MonoTextStyle};
+use embedded_graphics::mono_font::ascii::FONT_6X10;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
-use embedded_graphics::text::Text;
+use embedded_graphics::primitives::Rectangle;
 
 use super::backdrop::{backdrop_line, draw_backdrop};
 use super::{TextBuf, SCREEN_H, SCREEN_W};
@@ -219,13 +218,10 @@ pub(crate) fn draw_title<D>(lcd: &mut D, title: &str)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Rectangle::new(
+    lcd.fill_solid(&Rectangle::new(
         Point::new(0, 0),
         Size::new(SCREEN_W as u32, TITLE_HEIGHT as u32),
-    )
-    .into_styled(PrimitiveStyle::with_fill(TITLE_BG()))
-    .draw(lcd)
-    .ok();
+    ), TITLE_BG()).ok();
     draw_centered(lcd, title, FONT_6X10.baseline as i32 + 2);
 }
 
@@ -364,13 +360,7 @@ where
     let width =
         text.len() as i32 * FONT_6X10.character_size.width as i32;
     let x = (SCREEN_W - width) / 2;
-    Text::new(
-        text,
-        Point::new(x, baseline_y),
-        MonoTextStyle::new(&FONT_6X10, super::theme::TITLE_TEXT()),
-    )
-    .draw(lcd)
-    .ok();
+    super::font::text(lcd, text, x, baseline_y, &FONT_6X10, super::theme::TITLE_TEXT(), None);
 }
 
 /// Draws `text` in `FONT_6X10` onto `line`, the part of it that falls on the

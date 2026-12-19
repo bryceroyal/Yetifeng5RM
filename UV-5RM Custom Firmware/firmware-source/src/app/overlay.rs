@@ -9,7 +9,7 @@ use embedded_graphics::mono_font::ascii::{FONT_5X8, FONT_6X10, FONT_9X18};
 use embedded_graphics::mono_font::MonoFont;
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::Rectangle;
 
 use super::convert::{
     modulation_from_raw, power_from_raw, power_to_raw, subaudio_from_code,
@@ -460,10 +460,7 @@ pub(crate) fn draw(lcd: &mut St7735<'_>, app: &mut App, syst: &mut SYST) {
         unsafe { core::ptr::read(core::ptr::addr_of!(NEEDS_FULL_CLEAR)) };
     if needs_clear {
         unsafe { NEEDS_FULL_CLEAR = false };
-        Rectangle::new(Point::zero(), Size::new(WIDTH as u32, HEIGHT as u32))
-            .into_styled(PrimitiveStyle::with_fill(crate::ui::theme::BLACK()))
-            .draw(lcd)
-            .ok();
+        lcd.fill_solid(&Rectangle::new(Point::zero(), Size::new(WIDTH as u32, HEIGHT as u32)), crate::ui::theme::BLACK()).ok();
     }
 
     let lcd_ptr = lcd as *mut St7735<'_> as *mut St7735<'static>;
@@ -498,13 +495,10 @@ extern "C" fn api_fill_rect(x: i16, y: i16, w: u16, h: u16, rgb565: u16) {
     }
     let lcd = unsafe { &mut *lcd_ptr };
     let color = themed(rgb565);
-    Rectangle::new(
+    lcd.fill_solid(&Rectangle::new(
         Point::new(x as i32, y as i32),
         Size::new(w as u32, h as u32),
-    )
-    .into_styled(PrimitiveStyle::with_fill(color))
-    .draw(lcd)
-    .ok();
+    ), color).ok();
 }
 
 #[inline(never)]
@@ -535,13 +529,28 @@ extern "C" fn api_draw_line(x0: i16, y0: i16, x1: i16, y1: i16, rgb565: u16) {
     }
     let lcd = unsafe { &mut *lcd_ptr };
     let color = themed(rgb565);
-    Line::new(
-        Point::new(x0 as i32, y0 as i32),
-        Point::new(x1 as i32, y1 as i32),
-    )
-    .into_styled(PrimitiveStyle::with_stroke(color, 1))
-    .draw(lcd)
-    .ok();
+    // A plain 1-pixel Bresenham line: the graphics library's line goes
+    // through its thick-line code even at width 1.
+    let (mut x, mut y) = (x0 as i32, y0 as i32);
+    let (x1, y1) = (x1 as i32, y1 as i32);
+    let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs());
+    let (sx, sy) = (if x < x1 { 1 } else { -1 }, if y < y1 { 1 } else { -1 });
+    let mut err = dx + dy;
+    loop {
+        Pixel(Point::new(x, y), color).draw(lcd).ok();
+        if x == x1 && y == y1 {
+            break;
+        }
+        let e2 = 2 * err;
+        if e2 >= dy {
+            err += dy;
+            x += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y += sy;
+        }
+    }
 }
 
 #[inline(never)]
@@ -558,17 +567,36 @@ extern "C" fn api_draw_circle(
     }
     let lcd = unsafe { &mut *lcd_ptr };
     let color = themed(rgb565);
-    let style = if filled {
-        PrimitiveStyle::with_fill(color)
-    } else {
-        PrimitiveStyle::with_stroke(color, 1)
-    };
-
-    let d = 2 * r as u32;
-    Circle::new(Point::new(x as i32 - r as i32, y as i32 - r as i32), d)
-        .into_styled(style)
-        .draw(lcd)
+    // Midpoint circle centred on (x, y): outline pixels, or filled spans.
+    // Smaller than the graphics library's circle.
+    let (cx, cy) = (x as i32, y as i32);
+    let (mut px, mut py, mut d) = (r as i32, 0i32, 1 - r as i32);
+    let mut span = |y: i32, x0: i32, x1: i32| {
+        lcd.fill_solid(
+            &Rectangle::new(Point::new(x0, y), Size::new((x1 - x0 + 1) as u32, 1)),
+            color,
+        )
         .ok();
+    };
+    while px >= py {
+        for (a, b) in [(px, py), (py, px)] {
+            if filled {
+                span(cy + b, cx - a, cx + a);
+                span(cy - b, cx - a, cx + a);
+            } else {
+                for (sx, sy) in [(a, b), (-a, b), (a, -b), (-a, -b)] {
+                    span(cy + sy, cx + sx, cx + sx);
+                }
+            }
+        }
+        py += 1;
+        if d < 0 {
+            d += 2 * py + 1;
+        } else {
+            px -= 1;
+            d += 2 * (py - px) + 1;
+        }
+    }
 }
 
 fn draw_text_with_font(

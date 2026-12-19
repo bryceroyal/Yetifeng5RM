@@ -5,7 +5,7 @@ use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::Rectangle;
 
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
@@ -32,10 +32,7 @@ where
     if w <= 0 || h <= 0 {
         return;
     }
-    Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32))
-        .into_styled(PrimitiveStyle::with_fill(color))
-        .draw(lcd)
-        .ok();
+    lcd.fill_solid(&Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32)), color).ok();
 }
 
 pub fn clear<D>(lcd: &mut D)

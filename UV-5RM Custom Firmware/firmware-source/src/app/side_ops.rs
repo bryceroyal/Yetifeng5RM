@@ -58,24 +58,7 @@ pub(super) fn find_programmed_channel(
     from: u16,
     up: bool,
 ) -> Option<u16> {
-    let mut num = from;
-    for _ in 0..=MAX_CHANNEL_NUM {
-        num = if up {
-            if num >= MAX_CHANNEL_NUM {
-                0
-            } else {
-                num + 1
-            }
-        } else if num == 0 {
-            MAX_CHANNEL_NUM
-        } else {
-            num - 1
-        };
-        if !app.storage.is_channel_empty(num) && modes::contains(app, num) {
-            return Some(num);
-        }
-    }
-    None
+    modes::next_in_band(app, from, up, false, 0, MAX_CHANNEL_NUM)
 }
 
 /// VFO entry holds whole kHz only, so 151.10750 can be typed no further than
@@ -102,7 +85,7 @@ pub(super) fn commit_input(app: &mut App, syst: &mut SYST) {
             // Typed numbers count from 1 like the printed sheet; flash slots from 0.
             if (1..=MAX_CHANNEL_NUM as u32 + 1).contains(&value) {
                 let num = value as u16 - 1;
-                if !app.storage.is_channel_empty(num) && modes::contains(app, num) {
+                if modes::usable(app, num).is_some() {
                     load_channel_num(app, num);
                     sync_watching_to_master(app, syst);
                 }
@@ -137,7 +120,7 @@ pub(super) fn toggle_vfo_channel(app: &mut App, syst: &mut SYST) {
                 busy_lock: s.busy_lock,
             };
             let num = s.channel_num;
-            let num = if app.storage.is_channel_empty(num) || !modes::contains(app, num) {
+            let num = if modes::usable(app, num).is_none() {
                 find_programmed_channel(app, num, true)
             } else {
                 Some(num)

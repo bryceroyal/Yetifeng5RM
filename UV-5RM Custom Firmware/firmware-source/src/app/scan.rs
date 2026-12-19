@@ -48,6 +48,9 @@ pub(super) struct ScanState {
     rate10: u16,
     /// Index into SPEEDS; kept from one scan to the next until power-off.
     speed: u8,
+    /// The band's first and last channels marked for scanning.
+    lo: u16,
+    hi: u16,
 }
 
 impl ScanState {
@@ -63,36 +66,17 @@ impl ScanState {
             rate_at: 0,
             rate10: 0,
             speed: SPEED_DEFAULT,
+            lo: 0,
+            hi: MAX_CHANNEL_NUM,
         }
     }
 }
 
-fn find_next_scan_channel(
-    app: &mut App,
-    from: u16,
-    forward: bool,
-) -> Option<u16> {
-    let mut n = from;
-    for _ in 0..=MAX_CHANNEL_NUM {
-        n = if forward {
-            if n >= MAX_CHANNEL_NUM {
-                0
-            } else {
-                n + 1
-            }
-        } else if n == 0 {
-            MAX_CHANNEL_NUM
-        } else {
-            n - 1
-        };
-        if app.storage.is_channel_empty(n) || !modes::contains(app, n) {
-            continue;
-        }
-        if app.storage.read_channel(n).scan_add() {
-            return Some(n);
-        }
-    }
-    None
+/// The next channel to scan in the band, searching only between the first
+/// and last scan channels found when the scan started.
+fn find_next_scan_channel(app: &mut App, from: u16, forward: bool) -> Option<u16> {
+    let (lo, hi) = (app.scan.lo, app.scan.hi);
+    modes::next_in_band(app, from, forward, true, lo, hi)
 }
 
 fn wrap_freq(freq_hz: u32, step_hz: u32, up: bool, lo: u32, hi: u32) -> u32 {
@@ -111,17 +95,24 @@ fn wrap_freq(freq_hz: u32, step_hz: u32, up: bool, lo: u32, hi: u32) -> u32 {
 }
 
 pub(super) fn enter(app: &mut App, syst: &mut SYST) {
-    let master = &app.sides[app.master];
-    if master.vfo_chan == ChVfoMode::Channel
-        && find_next_scan_channel(app, master.channel_num, true).is_none()
-    {
-        // TODO: play error beep tone
-        app.radio.play_beep(syst);
-        return;
+    let (mut lo, mut hi) = (0, MAX_CHANNEL_NUM);
+    if app.sides[app.master].vfo_chan == ChVfoMode::Channel {
+        // Searching down from slot 0 wraps to the top first.
+        let first = modes::next_in_band(app, MAX_CHANNEL_NUM, true, true, 0, MAX_CHANNEL_NUM);
+        let last = modes::next_in_band(app, 0, false, true, 0, MAX_CHANNEL_NUM);
+        match (first, last) {
+            (Some(f), Some(l)) => (lo, hi) = (f, l),
+            _ => {
+                app.radio.play_beep(syst);
+                return;
+            }
+        }
     }
 
     let now = crate::hal::uptime::now32();
     app.scan = ScanState {
+        lo,
+        hi,
         wait_until: now.wrapping_add(SCAN_START_MS * T_MS),
         rate_at: now,
         speed: app.scan.speed,

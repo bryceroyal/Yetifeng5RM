@@ -5,7 +5,7 @@ use super::{put_0, put_dec, Sink};
 use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{BLACK, BRIGHT, DIM, LINE, TEXT, TITLE_BG, TITLE_TEXT};
 
@@ -104,10 +104,7 @@ where
     super::list::draw_title(lcd, "SCAN");
     super::font::text(lcd, "UP/DN DIR  VFO SPEED", 6, 98, &FONT_6X10, DIM(), None);
     let m = super::rx_meter::MARGIN;
-    Rectangle::new(Point::new(m, super::rx_meter::RULE_Y), Size::new((160 - 2 * m) as u32, 1))
-        .into_styled(PrimitiveStyle::with_fill(LINE()))
-        .draw(lcd)
-        .ok();
+    lcd.fill_solid(&Rectangle::new(Point::new(m, super::rx_meter::RULE_Y), Size::new((160 - 2 * m) as u32, 1)), LINE()).ok();
 }
 
 /// The channel number and name, drawn over the old ones (padded so a
