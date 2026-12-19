@@ -1,5 +1,5 @@
 //! FM broadcast radio: the app's logic and screens.
-use bf5rh_abi::{Api, AppEvent, AppResult};
+use bf5rh_abi::{Api, AppEvent, AppResult, FreqEntry, MeterCache, ENTRY_CANCEL, ENTRY_DONE};
 
 const KIND_SINGLE: u8 = 2;
 const KIND_LONG: u8 = 3;
@@ -90,8 +90,8 @@ struct State {
     phase: Phase,
     rssi: u8,
     channels: [u16; CHANNEL_COUNT],
-    input: [u8; FREQ_INPUT_DIGITS],
-    input_len: usize,
+    input: FreqEntry,
+    meter: MeterCache,
 }
 
 const EMPTY_CHANNELS: [u16; CHANNEL_COUNT] = [CHANNEL_EMPTY; CHANNEL_COUNT];
@@ -103,8 +103,8 @@ static mut STATE: State = State {
     phase: Phase::Tuning,
     rssi: 0,
     channels: EMPTY_CHANNELS,
-    input: [0u8; FREQ_INPUT_DIGITS],
-    input_len: 0,
+    input: FreqEntry::new(FREQ_INPUT_DIGITS as u8, 3),
+    meter: MeterCache::new(),
 };
 
 
@@ -119,8 +119,7 @@ struct Snap {
     view: View,
     channel_mode: bool,
     channel_index: u8,
-    input_len: usize,
-    input_digits: [u8; FREQ_INPUT_DIGITS],
+    input: FreqEntry,
     deci_mhz: u16,
     seeking: bool,
     rssi: u8,
@@ -159,8 +158,8 @@ fn enter(api: &Api) -> AppResult {
             phase: Phase::Tuning,
             rssi: 0,
             channels: ch,
-            input: [0u8; FREQ_INPUT_DIGITS],
-            input_len: 0,
+            input: FreqEntry::new(FREQ_INPUT_DIGITS as u8, 3),
+            meter: MeterCache::new(),
         };
         LAST_SNAP = None;
     }
@@ -186,12 +185,7 @@ fn channels() -> [u16; CHANNEL_COUNT] {
 }
 
 fn input_value() -> u16 {
-    let len = unsafe { STATE.input_len };
-    let mut v = 0u16;
-    for i in 0..len {
-        v = v * 10 + unsafe { STATE.input[i] as u16 };
-    }
-    v
+    unsafe { STATE.input.entered_value() as u16 }
 }
 
 fn find_next_channel(
@@ -296,28 +290,16 @@ fn toggle_mode(api: &Api) {
         },
     }
     unsafe {
-        STATE.input_len = 0;
+        STATE.input.clear();
     }
 }
 
 fn handle_digit(api: &Api, d: u8) {
-    let mode = unsafe { STATE.mode };
-    let max_len = if mode == Mode::Vfo {
-        FREQ_INPUT_DIGITS
-    } else {
-        CHANNEL_INPUT_DIGITS
-    };
-    if unsafe { STATE.input_len } >= max_len {
-        unsafe {
-            STATE.input_len = 0;
-        }
-    }
-    let len = unsafe { STATE.input_len };
-    unsafe {
-        STATE.input[len] = d;
-        STATE.input_len = len + 1;
-    }
-    if unsafe { STATE.input_len } == max_len {
+    let channel = unsafe { STATE.mode } == Mode::Channel;
+    let total = if channel { CHANNEL_INPUT_DIGITS } else { FREQ_INPUT_DIGITS } as u8;
+    let e = unsafe { &mut STATE.input };
+    (e.total, e.int_digits) = (total, if channel { total } else { 3 });
+    if e.key(d) == ENTRY_DONE {
         commit_input(api);
     }
 }
@@ -325,7 +307,7 @@ fn handle_digit(api: &Api, d: u8) {
 fn commit_input(api: &Api) {
     let value = input_value();
     unsafe {
-        STATE.input_len = 0;
+        STATE.input.clear();
     }
     let mode = unsafe { STATE.mode };
     match mode {
@@ -412,15 +394,18 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
             AppResult::Continue
         }
         _ => {
+            // EXIT deletes a typed digit, then leaves; long EXIT leaves.
             if (kind == KIND_SINGLE || kind == KIND_LONG) && id == KEY_EXIT {
-                if unsafe { STATE.input_len } > 0 {
-                    unsafe {
-                        STATE.input_len = 0;
-                    }
-                } else {
+                let e = unsafe { &mut STATE.input };
+                if kind == KIND_LONG || e.key(KEY_EXIT) == ENTRY_CANCEL {
                     exit(api);
                     return AppResult::Exit;
                 }
+                return AppResult::Continue;
+            }
+            // MENU finishes a part-typed entry.
+            if kind == KIND_SINGLE && id == KEY_MENU && unsafe { !STATE.input.is_empty() } {
+                commit_input(api);
                 return AppResult::Continue;
             }
             if phase == Phase::Tuning {
@@ -512,8 +497,7 @@ fn capture() -> Snap {
             view,
             channel_mode: STATE.mode == Mode::Channel,
             channel_index: STATE.channel_index,
-            input_len: STATE.input_len,
-            input_digits: STATE.input,
+            input: STATE.input,
             deci_mhz: STATE.deci_mhz,
             seeking: matches!(STATE.phase, Phase::Seeking { .. }),
             rssi: STATE.rssi,
@@ -539,8 +523,7 @@ fn draw(api: &Api) -> AppResult {
                     draw_header(api, &snap);
                 }
                 if p.channel_mode != snap.channel_mode
-                    || p.input_len != snap.input_len
-                    || p.input_digits != snap.input_digits
+                    || p.input != snap.input
                     || p.deci_mhz != snap.deci_mhz
                 {
                     clear_strip(api, FREQ_CLEAR_Y, FREQ_CLEAR_H);
@@ -575,6 +558,7 @@ fn title(api: &Api, s: &[u8]) {
 fn full_redraw_tuning(api: &Api, snap: &Snap) {
     clear_strip(api, 0, SCREEN_H);
     title(api, b"FM RADIO");
+    unsafe { STATE.meter.drawn = false };
     draw_header(api, snap);
     draw_freq(api, snap);
     draw_status(api, snap);
@@ -608,8 +592,8 @@ fn big_centred(api: &Api, s: &[u8], fg: u16) -> i16 {
 }
 
 fn draw_freq(api: &Api, snap: &Snap) {
-    if snap.input_len > 0 {
-        draw_freq_input(api, snap);
+    if !snap.input.is_empty() {
+        (api.entry_draw)(&snap.input, SCREEN_W / 2, FREQ_TOP, 4, 2, WHITE, BLACK);
     } else {
         let mut buf = [0u8; 8];
         let n = fmt_deci(api, snap.deci_mhz, &mut buf);
@@ -619,59 +603,17 @@ fn draw_freq(api: &Api, snap: &Snap) {
     }
 }
 
-fn draw_freq_input(api: &Api, snap: &Snap) {
-    let mut buf = [0u8; 8];
-    let mut n = 0usize;
-    let len = snap.input_len;
-    if snap.channel_mode {
-        for pos in 0..CHANNEL_INPUT_DIGITS {
-            buf[n] = if pos < len {
-                b'0' + snap.input_digits[pos]
-            } else {
-                b'-'
-            };
-            n += 1;
-        }
-    } else {
-        for pos in 0..FREQ_INPUT_DIGITS {
-            if pos == 3 {
-                buf[n] = b'.';
-                n += 1;
-            }
-            buf[n] = if pos < len {
-                b'0' + snap.input_digits[pos]
-            } else {
-                b'-'
-            };
-            n += 1;
-        }
-    }
-    big_centred(api, &buf[..n], WHITE);
-}
-
 fn draw_status(api: &Api, snap: &Snap) {
-    // The receive meter, laid out as on the main screen.
-    clear_strip(api, rx_meter::TOP as i16, rx_meter::H as i16);
-    let dbm = snap.rssi as i32 - DBUV_AT_0DBM;
-    let mut buf = [0u8; 20];
-    let (n, level, fg) = if snap.seeking {
-        buf[..10].copy_from_slice(b"SEEKING...");
-        (10, 0, BRIGHT)
-    } else {
-        (rx_meter::label(&mut buf, Some(dbm), true, None), rx_meter::level_of(dbm), WHITE)
-    };
-    text(api, MARGIN, rx_meter::TEXT_TOP as i16, &buf[..n], fg, BLACK, F5);
-    for i in 0..rx_meter::SEGS {
-        let h = rx_meter::seg_h(i) as i16;
-        let color = if i < level { theme::METER_KEY + i as u16 } else { LINE };
-        (api.fill_rect)(
-            rx_meter::BAR_X as i16 + i as i16 * rx_meter::SEG_PITCH as i16,
-            rx_meter::BASE_Y as i16 - h + 1,
-            rx_meter::SEG_W as u16,
-            h as u16,
-            color,
-        );
+    // The main screen's receive meter.
+    let meter = unsafe { &mut STATE.meter };
+    if snap.seeking {
+        clear_strip(api, rx_meter::TOP as i16, rx_meter::H as i16);
+        text(api, MARGIN, rx_meter::TEXT_TOP as i16, b"SEEKING...", BRIGHT, BLACK, F5);
+        meter.drawn = false;
+        return;
     }
+    let dbm = snap.rssi as i16 - DBUV_AT_0DBM as i16;
+    (api.draw_meter)(meter, rx_meter::TOP as i16, dbm, 0);
 }
 
 fn full_redraw_picker(api: &Api, snap: &Snap) {

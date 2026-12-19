@@ -92,6 +92,11 @@ impl Side {
         self.scramble = vfo.scramble();
         self.busy_lock = vfo.busy_lock();
         self.offset_hz = vfo.offset_deci_hz() * 10;
+        // The STEP setting, kept in the record's step byte; anything else
+        // there (a stock radio's value) leaves the default.
+        if (vfo.step as usize) < super::STEP_LIST_DECI_HZ.len() {
+            self.freq_step = vfo.step;
+        }
         self.cfg.wide_band = !vfo.wide_narrow();
         self.cfg.power = power_from_raw(vfo.tx_power);
         self.cfg.subaudio_tx = subaudio_from_code(vfo.tx_dcs_cts_num);
@@ -123,6 +128,7 @@ impl Side {
         vfo.set_freq_dir(self.freq_dir);
         vfo.set_ani_target(self.ani_target);
         vfo.set_scramble_busy(self.scramble, self.busy_lock);
+        vfo.step = self.freq_step;
         vfo.to_bytes()
     }
 

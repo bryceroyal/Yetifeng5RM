@@ -2,7 +2,7 @@
 //! 128 bins. Keeps only the strongest reading per screen column plus a short
 //! list of exact frequencies, so a 9600-step pass fits the 8 KB app arena.
 
-use bf5rh_abi::{Api, AppEvent, AppResult};
+use bf5rh_abi::{Api, AppEvent, AppResult, FreqEntry, MeterCache, ENTRY_CANCEL, ENTRY_DONE, METER_RULE};
 
 const KIND_SINGLE: u8 = 2;
 const KIND_LONG: u8 = 3;
@@ -150,8 +150,10 @@ struct State {
     run_pos: u32,
 
     listen_hz: u32,
-    input: [u8; INPUT_DIGITS],
-    input_len: usize,
+    input: FreqEntry,
+    meter: MeterCache,
+    /// The meter or the entry is using the fifth list row and status line.
+    bottom: bool,
 
     list_dirty: bool,
     status_dirty: bool,
@@ -191,8 +193,9 @@ static mut STATE: State = State {
     run_peak: 0,
     run_pos: 0,
     listen_hz: 0,
-    input: [0; INPUT_DIGITS],
-    input_len: 0,
+    input: FreqEntry::new(INPUT_DIGITS as u8, 3),
+    meter: MeterCache::new(),
+    bottom: false,
     list_dirty: true,
     status_dirty: true,
     full: true,
@@ -390,7 +393,7 @@ fn start_sweep_rx(api: &Api) {
 fn enter(api: &Api) -> AppResult {
     let st = state();
     st.view = View::Sweep;
-    st.input_len = 0;
+    st.input.clear();
     st.n_ignored = 0;
     // Open on the band the radio is already tuned to, when there is one.
     let hz = (api.get_master_freq)();
@@ -516,6 +519,7 @@ fn start_listen(api: &Api, st: &mut State) {
     st.listen_hz = st.hits[st.selected].hz;
     st.view = View::Listen;
     st.status_dirty = true;
+    st.list_dirty = true;
     let am = (AM_LOW_HZ..=AM_HIGH_HZ).contains(&st.listen_hz);
     (api.set_agc_fix)(AGC_AUTO);
     (api.set_modulation)(if am { 1 } else { 0 });
@@ -537,15 +541,11 @@ fn stop_listen(api: &Api, st: &mut State) {
 }
 
 fn commit_input(api: &Api, st: &mut State, stage: u8) {
-    let mut khz: u32 = 0;
-    for i in 0..INPUT_DIGITS {
-        let d = if i < st.input_len { st.input[i] } else { 0 };
-        khz = khz * 10 + d as u32;
-    }
-    let typed = st.input_len > 0;
-    st.input_len = 0;
+    let typed = !st.input.is_empty();
+    let hz = st.input.hz(0);
+    st.input.clear();
+    st.list_dirty = true;
     if typed {
-        let hz = khz * 1000;
         if stage == 0 {
             st.custom_lo = hz;
         } else {
@@ -569,24 +569,13 @@ fn commit_input(api: &Api, st: &mut State, stage: u8) {
 }
 
 fn input_key(api: &Api, st: &mut State, id: u8, stage: u8) {
-    match id {
-        0..=9 => {
-            if st.input_len < INPUT_DIGITS {
-                st.input[st.input_len] = id;
-                st.input_len += 1;
-            }
-            if st.input_len == INPUT_DIGITS {
-                commit_input(api, st, stage);
-            }
-        }
-        KEY_MENU => commit_input(api, st, stage),
-        KEY_EXIT => {
-            if st.input_len > 0 {
-                st.input_len = 0;
-            } else {
-                st.view = View::Sweep;
-                st.full = true;
-            }
+    match st.input.key(id) {
+        ENTRY_DONE => commit_input(api, st, stage),
+        // MENU with nothing typed keeps this end as it was.
+        _ if id == KEY_MENU => commit_input(api, st, stage),
+        ENTRY_CANCEL => {
+            st.view = View::Sweep;
+            st.full = true;
         }
         _ => {}
     }
@@ -652,9 +641,10 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
             st.restart((api.uptime_100us)());
         }
         5 => {
-            st.input_len = 0;
+            st.input.clear();
             st.view = View::Input(0);
             st.status_dirty = true;
+            st.list_dirty = true;
         }
         _ => {}
     }
@@ -766,12 +756,14 @@ fn draw_header(api: &Api, st: &State) {
 }
 
 fn draw_list(api: &Api, st: &mut State) {
+    // Listening or typing, the meter or the entry takes the fifth row.
+    let rows = if st.view == View::Sweep { LIST_ROWS } else { LIST_ROWS - 1 };
     if st.selected < st.scroll {
         st.scroll = st.selected;
-    } else if st.selected >= st.scroll + LIST_ROWS {
-        st.scroll = st.selected + 1 - LIST_ROWS;
+    } else if st.selected >= st.scroll + rows {
+        st.scroll = st.selected + 1 - rows;
     }
-    for slot in 0..LIST_ROWS {
+    for slot in 0..rows {
         let y = LIST_Y + slot as i16 * ROW_H;
         let i = st.scroll + slot;
         if i >= st.n_hits {
@@ -794,37 +786,42 @@ fn draw_list(api: &Api, st: &mut State) {
     }
 }
 
-fn draw_status(api: &Api, st: &State) {
+/// The fifth list row and the status line: the meter's or the entry's block.
+const BOTTOM_Y: i16 = LIST_Y + (LIST_ROWS as i16 - 1) * ROW_H;
+
+fn draw_status(api: &Api, st: &mut State) {
     let mut a = Buf::new();
+    let fresh = !st.bottom;
+    if st.view != View::Sweep && fresh {
+        (api.fill_rect)(0, BOTTOM_Y, COLS as u16, (HINT_Y - BOTTOM_Y) as u16, BLACK);
+        st.bottom = true;
+        st.meter.drawn = false;
+    }
     match st.view {
         View::Input(stage) => {
-            a.s(if stage == 0 { b"START " } else { b"STOP " });
-            for i in 0..INPUT_DIGITS {
-                if i == 3 {
-                    a.ch(b'.');
-                }
-                a.ch(if i < st.input_len {
-                    b'0' + st.input[i]
-                } else {
-                    b'-'
-                });
-            }
-            a.s(b" MHZ");
-            line(api, STATUS_Y, a.as_slice(), YELLOW, BLACK);
+            (api.fill_rect)(0, BOTTOM_Y, COLS as u16, (HINT_Y - BOTTOM_Y) as u16, BLACK);
+            text(api, 1, BOTTOM_Y + 6, if stage == 0 { b"START" } else { b"STOP" }, YELLOW, BLACK, F5);
+            let right = (api.entry_draw)(&st.input, 34, BOTTOM_Y + 1, 2, 0, YELLOW, BLACK);
+            text(api, right + 3, BOTTOM_Y + 9, b"MHZ", GRAY, BLACK, F5);
             line(api, HINT_Y, b"MENU NEXT  EXIT BACK", GRAY, BLACK);
             return;
         }
         View::Listen => {
-            a.s(b"RX ");
-            a.freq(api, st.listen_hz);
-            a.ch(b' ');
-            a.i(api, (api.read_rssi)() as i32 - RSSI_DBM_BASE);
-            a.s(b"DBM");
-            line(api, STATUS_Y, a.as_slice(), YELLOW, BLACK);
-            line(api, HINT_Y, b"MENU BACK TO SWEEP", GRAY, BLACK);
+            // The main screen's meter, under a rule.
+            let dbm = (api.read_rssi)() as i16 - RSSI_DBM_BASE as i16;
+            (api.draw_meter)(&mut st.meter, BOTTOM_Y + 2, dbm, METER_RULE);
+            if fresh {
+                line(api, HINT_Y, b"MENU BACK TO SWEEP", GRAY, BLACK);
+            }
             return;
         }
-        View::Sweep => {}
+        View::Sweep => {
+            if st.bottom {
+                // The list has redrawn its fifth row; clear the meter's last row.
+                (api.fill_rect)(0, BOTTOM_Y + ROW_H, COLS as u16, (STATUS_Y - BOTTOM_Y - ROW_H) as u16, BLACK);
+                st.bottom = false;
+            }
+        }
     }
     a.s(if st.band == CUSTOM {
         b"CUST"
@@ -858,6 +855,7 @@ fn draw(api: &Api) -> AppResult {
         st.dirty_hi = COLS - 1;
         st.list_dirty = true;
         st.status_dirty = true;
+        st.bottom = false;
         st.full = false;
     }
     if st.dirty_lo <= st.dirty_hi {

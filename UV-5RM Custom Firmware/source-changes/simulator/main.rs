@@ -99,7 +99,7 @@ pub mod ui {
     #[path = "../../../firmware-source/src/ui/icons.rs"]
     pub mod icons;
     #[path = "../../../firmware-source/src/ui/standby.rs"]
-    mod standby;
+    pub mod standby;
     #[path = "../../../firmware-source/src/ui/scan.rs"]
     pub mod scan;
     #[path = "../../../firmware-source/rx_meter.rs"]
@@ -656,6 +656,35 @@ extern "C" fn af(on: bool) {
 }
 extern "C" fn agc(_: i8) {}
 
+// The two shared drawing calls, through the firmware's own code as on the radio.
+extern "C" fn draw_meter(cache: *mut bf5rh_abi::MeterCache, top: i16, dbm: i16, flags: u8) {
+    use bf5rh_abi::*;
+    let cache = unsafe { &mut *cache };
+    let state_of = |dbm: i16, flags: u8| {
+        ui::standby::rx_meter_state((dbm != METER_NO_SIGNAL).then_some(dbm as i32), flags & METER_LAST == 0)
+    };
+    let force = flags & METER_FORCE != 0 || !cache.drawn;
+    let mut last = (!force).then(|| state_of(cache.dbm, cache.flags));
+    if force && flags & METER_RULE != 0 {
+        let m = ui::rx_meter::MARGIN as i16;
+        fill_rect(m, top - 2, (160 - 2 * m) as u16, 1, ui::theme::LINE().into_storage());
+    }
+    ui::standby::draw_meter_at(sim(), state_of(dbm, flags), &mut last, force, top as i32);
+    *cache = MeterCache { dbm, flags: flags & METER_LAST, drawn: true };
+}
+extern "C" fn entry_draw(e: *const bf5rh_abi::FreqEntry, x: i16, top: i16, scale: u8, align: u8, fg: u16, bg: u16) -> i16 {
+    let mut b = [0u8; 10];
+    let n = unsafe { &*e }.text(&mut b);
+    let text = std::str::from_utf8(&b[..n]).unwrap();
+    let scale = scale.clamp(2, 4) as i32;
+    let w = ui::font::seg7_width(text, scale);
+    let x = match align { 1 => x as i32 - w, 2 => x as i32 - w / 2, _ => x as i32 };
+    assert!(x >= 0 && x + w <= W as i32, "entry runs off the screen: {text:?}");
+    let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
+    let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
+    ui::font::seg7(sim(), text, x, top as i32, scale, fg, bg) as i16
+}
+
 static API: Api = Api {
     uptime_100us: uptime,
     delay_ms,
@@ -732,6 +761,8 @@ static API: Api = Api {
     set_holds_rx: holds,
     set_af_out: af,
     set_agc_fix: agc,
+    draw_meter,
+    entry_draw,
 };
 
 type Entry = fn(&Api, AppEvent) -> AppResult;
@@ -1322,8 +1353,9 @@ fn test_fm_scan() {
         fm::entry(&API, AppEvent::Enter);
         fm::entry(&API, AppEvent::Tick { dt_100us: 100 });
         fm::entry(&API, AppEvent::Draw);
-        let keys = ui::theme::scheme::METER_KEY..ui::theme::scheme::METER_KEY + 13;
-        let lit = sim().fb.iter().filter(|p| keys.contains(p)).count();
+        // The firmware draws the shared meter in the theme's meter colours.
+        let colours: Vec<u16> = (0..13).map(|i| ui::theme::meter(i).into_storage()).collect();
+        let lit = sim().fb[ui::rx_meter::TOP as usize * W..].iter().filter(|p| colours.contains(p)).count();
         if t == 0 {
             check(lit > 100, "FM: signal meter drawn in the meter colours");
         }

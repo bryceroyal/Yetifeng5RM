@@ -2,7 +2,8 @@ use core::mem::MaybeUninit;
 
 use bf5rh_abi::{
     Api, AppEntryFn, AppEvent, AppResult, ListRow, PackageHeader, ARENA_MAX,
-    ARENA_SIZE, BUILD_HASH, HANDOFF_SIZE, MAGIC,
+    ARENA_SIZE, BUILD_HASH, FreqEntry, HANDOFF_SIZE, MAGIC, MeterCache,
+    METER_FORCE, METER_LAST, METER_NO_SIGNAL, METER_RULE,
 };
 use cortex_m::peripheral::{SCB, SYST};
 use embedded_graphics::mono_font::ascii::{FONT_5X8, FONT_6X10, FONT_9X18};
@@ -1453,6 +1454,65 @@ extern "C" fn api_set_agc_fix(rank: i8) {
     app.radio_mut().set_agc_fix(syst, rank);
 }
 
+/// The main screen's meter for an app. What was drawn lives in the app's
+/// `MeterCache`, so this needs no firmware RAM.
+#[inline(never)]
+extern "C" fn api_draw_meter(cache: *mut MeterCache, top: i16, dbm: i16, flags: u8) {
+    let lcd_ptr = ctx().lcd;
+    if lcd_ptr.is_null() || cache.is_null() {
+        return;
+    }
+    let lcd = unsafe { &mut *lcd_ptr };
+    let cache = unsafe { &mut *cache };
+    let state_of = |dbm: i16, flags: u8| {
+        crate::ui::standby::rx_meter_state(
+            (dbm != METER_NO_SIGNAL).then_some(dbm as i32),
+            flags & METER_LAST == 0,
+        )
+    };
+    let force = flags & METER_FORCE != 0 || !cache.drawn;
+    let mut last = (!force).then(|| state_of(cache.dbm, cache.flags));
+    if force && flags & METER_RULE != 0 {
+        let m = crate::ui::rx_meter::MARGIN;
+        lcd.fill_solid(
+            &Rectangle::new(Point::new(m, top as i32 - 2), Size::new((WIDTH as i32 - 2 * m) as u32, 1)),
+            crate::ui::theme::LINE(),
+        )
+        .ok();
+    }
+    crate::ui::standby::draw_meter_at(lcd, state_of(dbm, flags), &mut last, force, top as i32);
+    *cache = MeterCache { dbm, flags: flags & METER_LAST, drawn: true };
+}
+
+/// A typed frequency in 7-segment digits, as the main screen shows it.
+#[inline(never)]
+extern "C" fn api_entry_draw(
+    entry: *const FreqEntry,
+    x: i16,
+    top: i16,
+    scale: u8,
+    align: u8,
+    fg: u16,
+    bg: u16,
+) -> i16 {
+    let lcd_ptr = ctx().lcd;
+    if lcd_ptr.is_null() || entry.is_null() {
+        return x;
+    }
+    let lcd = unsafe { &mut *lcd_ptr };
+    let mut b = [0u8; 10];
+    let n = unsafe { &*entry }.text(&mut b);
+    let s = crate::ui::ascii_str(&b[..n]);
+    let scale = scale.clamp(2, 4) as i32;
+    let w = crate::ui::font::seg7_width(s, scale);
+    let x = match align {
+        1 => x as i32 - w,
+        2 => x as i32 - w / 2,
+        _ => x as i32,
+    };
+    crate::ui::font::seg7(lcd, s, x, top as i32, scale, themed(fg), themed(bg)) as i16
+}
+
 static API: Api = Api {
     uptime_100us: api_uptime_100us,
     delay_ms: api_delay_ms,
@@ -1529,4 +1589,6 @@ static API: Api = Api {
     set_holds_rx: api_set_holds_rx,
     set_af_out: api_set_af_out,
     set_agc_fix: api_set_agc_fix,
+    draw_meter: api_draw_meter,
+    entry_draw: api_entry_draw,
 };

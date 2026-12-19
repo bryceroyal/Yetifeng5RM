@@ -61,23 +61,6 @@ pub(super) fn find_programmed_channel(
     modes::next_in_band(app, from, up, false, 0, MAX_CHANNEL_NUM)
 }
 
-/// VFO entry holds whole kHz only, so 151.10750 can be typed no further than
-/// 151.107. Recover the lost fraction: if a multiple of the step lies within
-/// the kHz typed, use it. Otherwise keep the frequency as typed, so a value
-/// already exact on another grid (146.520 with a 6.25 kHz step) isn't moved.
-fn snap_typed_khz(khz: u32, step_hz: u32) -> u32 {
-    let typed = khz * 1000;
-    if step_hz == 0 {
-        return typed;
-    }
-    let snapped = typed.div_ceil(step_hz) * step_hz;
-    if snapped - typed < 1000 {
-        snapped
-    } else {
-        typed
-    }
-}
-
 pub(super) fn commit_input(app: &mut App, syst: &mut SYST) {
     let value = app.input.entered_value();
     match app.sides[app.master].vfo_chan {
@@ -93,7 +76,7 @@ pub(super) fn commit_input(app: &mut App, syst: &mut SYST) {
         }
         ChVfoMode::Vfo => {
             let s = &mut app.sides[app.master];
-            s.rx_freq_hz = snap_typed_khz(value, s.step_deci_hz() * 10);
+            s.rx_freq_hz = app.input.hz(s.step_deci_hz() * 10);
             s.auto_modulation();
             s.refresh_cfg_freqs();
             app.save_vfo();
@@ -184,9 +167,8 @@ pub(super) fn toggle_modulation(app: &mut App, syst: &mut SYST) {
 
 pub(super) fn commit_side_change(app: &mut App, syst: &mut SYST) {
     app.sides[app.master].refresh_cfg_freqs();
-    if matches!(app.sides[app.master].vfo_chan, ChVfoMode::Vfo) {
-        app.save_vfo();
-    }
+    // On a channel this only stores the step; nothing is written if unchanged.
+    app.save_vfo();
     sync_watching_to_master(app, syst);
 }
 

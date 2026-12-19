@@ -248,7 +248,7 @@ fn step_frequency_index(current: u8, up: bool) -> u8 {
 
 fn commit_range_field(app: &mut App) {
     if !app.input.is_empty() {
-        let hz = app.input.value() * 1000;
+        let hz = app.input.hz(0);
         if app.range_stage == 0 {
             app.range_lo_hz = hz;
         } else {
@@ -287,7 +287,8 @@ pub(super) fn dispatch_range(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
     if ev.kind == KeyEventKind::Single {
         if let Some(d) = digit_value(ev.key) {
             app.range_err = false;
-            app.input.push(d);
+            app.input.total = 6;
+            app.input.key(d);
             return;
         }
     }
@@ -309,11 +310,9 @@ pub(super) fn dispatch_range(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
             }
         }
         KeyId::Exit if ev.kind == KeyEventKind::Single => {
-            if app.input.is_empty() {
+            if app.input.key(bf5rh_abi::KEY_EXIT) == bf5rh_abi::ENTRY_CANCEL {
                 app.mode = Mode::Standby;
                 app.reset_key_idle();
-            } else {
-                app.input.clear();
             }
         }
         _ => {}
@@ -354,9 +353,11 @@ impl<'a> App<'a> {
         self.sides[self.master].step_deci_hz()
     }
     pub fn range_input_len(&self) -> usize {
-        self.input.len
+        self.input.len as usize
     }
     pub fn range_input_write(&self, w: &mut dyn crate::ui::Sink) {
-        self.input.write_display(3, w);
+        let mut b = [0u8; 10];
+        let n = self.input.text(&mut b);
+        let _ = w.write_str(crate::ui::ascii_str(&b[..n]));
     }
 }

@@ -105,12 +105,11 @@ fn dispatch_standby(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
     match ev.kind {
         KeyEventKind::Single => {
             if let Some(d) = digit_value(ev.key) {
-                let max_len = match app.sides[app.master].vfo_chan {
+                app.input.total = match app.sides[app.master].vfo_chan {
                     ChVfoMode::Channel => CHANNEL_INPUT_DIGITS,
                     ChVfoMode::Vfo => VFO_INPUT_DIGITS,
-                };
-                app.input.push(d);
-                if app.input.len >= max_len {
+                } as u8;
+                if app.input.key(d) == bf5rh_abi::ENTRY_DONE {
                     app.commit_input(syst);
                 }
                 return;
@@ -118,14 +117,16 @@ fn dispatch_standby(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
             match ev.key {
                 KeyId::Up => app.step(syst, true),
                 KeyId::Down => app.step(syst, false),
-                KeyId::Exit => app.input.clear(),
+                // EXIT deletes the last digit typed, as in the apps.
+                KeyId::Exit => {
+                    app.input.key(bf5rh_abi::KEY_EXIT);
+                }
                 KeyId::Vm => app.toggle_vfo_channel(syst),
                 KeyId::Ab => app.switch_side(syst),
                 KeyId::Asterisk => app.dtmf_dial = Some(DigitInput::new()),
+                // MENU finishes a part-typed entry, as in the apps.
                 KeyId::Menu => {
-                    if app.sides[app.master].vfo_chan == ChVfoMode::Channel
-                        && app.input.len > 0
-                    {
+                    if !app.input.is_empty() {
                         app.commit_input(syst);
                     } else {
                         enter_app_menu(app);
