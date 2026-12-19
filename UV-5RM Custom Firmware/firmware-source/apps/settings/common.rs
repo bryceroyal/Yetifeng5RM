@@ -2034,6 +2034,10 @@ fn draw(api: &Api) -> AppResult {
     AppResult::Continue
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

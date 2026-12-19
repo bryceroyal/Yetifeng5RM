@@ -278,6 +278,10 @@ fn draw_status(api: &Api, snap: &Snap) {
     }
 }
 
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
+
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {

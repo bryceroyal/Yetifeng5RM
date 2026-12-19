@@ -43,18 +43,29 @@ const WF_POOL: usize = 1024;
 
 const WF_FLOOR_HEADROOM_DB: u16 = 6;
 
+/// Waterfall levels: black for the noise, the grid colour, then the theme's
+/// 13 signal meter colours, so the waterfall matches the meter in every theme.
+const M: u16 = theme::METER_KEY;
 const WF_PALETTE: [u16; 16] = [
-    0x0008, 0x0010, 0x0016, 0x001B, 0x001F, 0x021F, 0x04DF, 0x07FF, 0x07F3,
-    0x07E0, 0x4FE0, 0x9FE0, 0xFFE0, 0xFD00, 0xF800, 0xFFFF,
+    BLACK, BLACK, GRID, M, M + 1, M + 2, M + 3, M + 4, M + 5, M + 6, M + 7, M + 8, M + 9,
+    M + 10, M + 11, M + 12,
 ];
+/// Sweeps per waterfall row: each row shows the strongest of this many, so
+/// the waterfall holds twice the history and keeps brief signals.
+const WF_SWEEPS_PER_ROW: u8 = 2;
+/// A bin whose step is a multiple of this holds several channels: it is
+/// measured midway between them, and auto-listen picks the strongest with
+/// the narrow filter.
+const CHANNEL_HZ: u32 = 12_500;
 
 const MAX_BINS: usize = 128;
+const HIST: usize = 160;
 
 const SCAN_STEPS_HZ: [u32; 15] = [
     10, 100, 500, 1_000, 2_500, 5_000, 6_250, 8_330, 10_000, 12_500, 15_000,
     20_000, 25_000, 50_000, 100_000,
 ];
-const DEFAULT_SCAN_STEP_INDEX: u8 = 8; // 10 kHz
+const DEFAULT_SCAN_STEP_INDEX: u8 = 12; // 25 kHz: 64 bins cover 1.6 MHz
 
 const STEPS_COUNT_TABLE: [u16; 4] = [128, 64, 32, 16];
 const DEFAULT_STEPS_INDEX: u8 = 1; // 64 bins
@@ -110,7 +121,9 @@ struct State {
     release_level: u16,
     trigger_margin_db: i16,
 
-    hist: [u8; 256],
+    /// Readings per raw level, for the noise floor. Raw 159 is -11 dBm, above
+    /// the graph's highest ceiling (-20 dBm), so stronger readings share the top.
+    hist: [u8; HIST],
     sweep_samples: u16,
     sweep_max: u16,
     sweep_max_bin: u16,
@@ -128,6 +141,7 @@ struct State {
     auto_listen: bool,
     listening: bool,
     listen_bin: u16,
+    listen_hz: u32,
     listen_max_raw: u16,
     listen_above_100us: u32,
     listen_rssi: u16,
@@ -146,6 +160,14 @@ struct State {
 
     wf_head: u8,
     wf_fill: u8,
+    /// Sweeps already in the newest waterfall row.
+    wf_merged: u8,
+    /// Waterfall rows to redraw, from the newest: all after a new row, one
+    /// after a sweep folded into the newest, none when it hasn't changed.
+    wf_redraw: u8,
+    /// Columns with a programmed channel under them, one bit each.
+    marks: [u8; SCREEN_W / 8],
+    marks_dirty: bool,
 
     dirty: bool,
     status_dirty: bool,
@@ -165,7 +187,7 @@ static mut STATE: State = State {
     trigger_level: 0,
     release_level: 0,
     trigger_margin_db: DEFAULT_TRIGGER_MARGIN_DB,
-    hist: [0; 256],
+    hist: [0; HIST],
     sweep_samples: 0,
     sweep_max: 0,
     sweep_max_bin: 0,
@@ -181,6 +203,7 @@ static mut STATE: State = State {
     auto_listen: false,
     listening: false,
     listen_bin: 0,
+    listen_hz: 0,
     listen_max_raw: 0,
     listen_above_100us: 0,
     listen_rssi: 0,
@@ -194,6 +217,10 @@ static mut STATE: State = State {
     peak_y: [GRAPH_BOTTOM as u8; SCREEN_W],
     wf_head: 0,
     wf_fill: 0,
+    wf_merged: 0,
+    wf_redraw: WF_H as u8,
+    marks: [0; SCREEN_W / 8],
+    marks_dirty: true,
     dirty: true,
     status_dirty: false,
     full_redraw: true,
@@ -209,6 +236,15 @@ fn wf() -> &'static mut [u8; WF_POOL] {
 }
 
 static mut API_PTR: *const Api = core::ptr::null();
+
+/// Fills `a` with `v`. Volatile writes keep the compiler from turning this
+/// back into a call to the runtime's memset/memclr, which cost 390 bytes.
+#[inline(never)]
+fn fill<T: Copy>(a: &mut [T], v: T) {
+    for e in a.iter_mut() {
+        unsafe { core::ptr::write_volatile(e, v) };
+    }
+}
 
 fn state() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
@@ -251,22 +287,37 @@ impl State {
         self.window_start_hz + pos as u32 * self.scan_step_hz()
     }
 
+    /// How many `CHANNEL_HZ` channels a bin holds.
+    fn sub_channels(&self) -> u32 {
+        let step = self.scan_step_hz();
+        if step > CHANNEL_HZ && step % CHANNEL_HZ == 0 { step / CHANNEL_HZ } else { 1 }
+    }
+
+    /// Where bin `pos` is measured: midway between its channels, so with
+    /// the wide filter each sits as near the centre as it can.
+    fn probe_freq_at(&self, pos: u16) -> u32 {
+        self.freq_at(pos) + (self.sub_channels() - 1) * CHANNEL_HZ / 2
+    }
+
     fn centre_window(&mut self, centre_hz: u32) {
         let half = (self.bins() as u32 / 2) * self.scan_step_hz();
         self.window_start_hz = centre_hz.saturating_sub(half);
     }
 
     fn relaunch(&mut self) {
-        self.rssi_bins = [0; MAX_BINS];
+        fill(&mut self.rssi_bins, 0);
         self.scan_pos = 0;
         self.peak_valid = false;
         self.peak_rssi = 0;
         self.peak_age = 0;
-        self.peak_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+        fill(&mut self.peak_y, GRAPH_BOTTOM as u8);
         self.noise_max_raw = 0;
         self.parked_floor_raw = 0;
         self.wf_head = 0;
         self.wf_fill = 0;
+        self.wf_merged = 0;
+        self.wf_redraw = WF_H as u8;
+        self.marks_dirty = true;
         self.reset_histogram();
         self.dirty = true;
     }
@@ -287,12 +338,20 @@ impl State {
         let bins = self.bins() as usize;
         let rows = self.wf_rows();
         let stride = self.wf_stride();
-        let head = (self.wf_head as usize + 1) % rows;
-        self.wf_head = head as u8;
-        if (self.wf_fill as usize) < rows {
-            self.wf_fill += 1;
+        // A new row, or this sweep folded into the newest one (stronger wins).
+        let merge = self.wf_merged > 0 && self.wf_merged < WF_SWEEPS_PER_ROW;
+        if merge {
+            self.wf_merged += 1;
+            self.wf_redraw = self.wf_redraw.max(1);
+        } else {
+            self.wf_merged = 1;
+            self.wf_redraw = WF_H as u8;
+            self.wf_head = ((self.wf_head as usize + 1) % rows) as u8;
+            if (self.wf_fill as usize) < rows {
+                self.wf_fill += 1;
+            }
         }
-        let base = head * stride;
+        let base = self.wf_head as usize * stride;
         let wf = wf();
         let lo = self.floor_raw.saturating_sub(WF_FLOOR_HEADROOM_DB);
         let hi = dbm_to_rssi(self.rssi_ceiling).max(lo + 1);
@@ -305,6 +364,8 @@ impl State {
                 (((v - lo) as u32 * 15 / span).min(15)) as u8
             };
             let b = &mut wf[base + i / 2];
+            let old = if i & 1 == 0 { *b & 0x0F } else { *b >> 4 };
+            let idx = if merge { idx.max(old) } else { idx };
             *b = if i & 1 == 0 {
                 (*b & 0xF0) | idx
             } else {
@@ -314,7 +375,7 @@ impl State {
     }
 
     fn reset_histogram(&mut self) {
-        self.hist = [0; 256];
+        fill(&mut self.hist, 0);
         self.sweep_samples = 0;
         self.sweep_max = 0;
         self.sweep_max_bin = 0;
@@ -405,7 +466,7 @@ fn enter(api: &Api) -> AppResult {
     st.listen_inhibit = false;
     st.entering_freq = false;
     st.input.clear();
-    st.trace_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+    fill(&mut st.trace_y, GRAPH_BOTTOM as u8);
     st.centre_window(centre);
     st.relaunch();
     st.full_redraw = true;
@@ -442,6 +503,10 @@ fn tick(api: &Api, _dt_100us: u32) -> AppResult {
         poll_listen(api, st);
         return AppResult::Continue;
     }
+    if st.marks_dirty {
+        find_marks(api, st);
+        st.dirty = true;
+    }
 
     let t0 = (api.uptime_100us)();
     let mut swept = false;
@@ -474,25 +539,74 @@ fn tick(api: &Api, _dt_100us: u32) -> AppResult {
                 st.sweep_max.max(st.noise_max_raw.saturating_sub(1));
         }
         if latch {
-            let freq = st.freq_at(st.sweep_max_bin);
             let bin = st.sweep_max_bin;
-            start_listening(api, st, bin, freq);
+            let (freq, wide) = pick_channel(api, st, bin);
+            start_listening(api, st, bin, freq, wide);
         }
         st.reset_histogram();
     }
     AppResult::Continue
 }
 
+/// The channel to listen on in bin `bin`, and whether to use the wide
+/// filter: a bin of several channels is measured channel by channel with
+/// the narrow filter, and the strongest wins.
+fn pick_channel(api: &Api, st: &State, bin: u16) -> (u32, bool) {
+    let n = st.sub_channels();
+    if n == 1 {
+        return (st.freq_at(bin), true);
+    }
+    let mut best = (st.freq_at(bin), 0u16);
+    for k in 0..n {
+        let freq = st.freq_at(bin) + k * CHANNEL_HZ;
+        (api.retune_rx)(freq, false);
+        dwell(api, st.dwell_100us);
+        let rssi = (api.read_rssi)();
+        if k == 0 || rssi > best.1 {
+            best = (freq, rssi);
+        }
+    }
+    (best.0, false)
+}
+
+/// Marks the columns that have a programmed channel under them.
+fn find_marks(api: &Api, st: &mut State) {
+    fill(&mut st.marks, 0);
+    let lo = st.window_start_hz;
+    // Bin b's column is b * (W - 1) / (bins - 1); a channel inside a bin is
+    // placed between columns by how far into the window it is.
+    let width = (st.bins() as u32 - 1).max(1) * st.scan_step_hz();
+    let span = st.span_hz();
+    // Filled by every successful read; left uninitialised so making it
+    // isn't a call to the runtime's memclr.
+    let mut raw = [core::mem::MaybeUninit::<u8>::uninit(); 32];
+    for num in 0..1000u16 {
+        if !(api.chan_read)(num, raw.as_mut_ptr() as *mut u8, 32) {
+            continue;
+        }
+        let ch = unsafe { &*(raw.as_ptr() as *const [u8; 32]) };
+        let bcd = |b: u8| ((b >> 4) * 10 + (b & 0x0F)) as u32;
+        let hz = (bcd(ch[3]) * 1_000_000 + bcd(ch[2]) * 10_000 + bcd(ch[1]) * 100 + bcd(ch[0])) * 10;
+        if hz < lo || hz - lo >= span {
+            continue;
+        }
+        // Under 12.8 MHz times 159: fits in 32 bits.
+        let x = (((hz - lo) * (SCREEN_W as u32 - 1) / width) as usize).min(SCREEN_W - 1);
+        st.marks[x / 8] |= 1 << (x % 8);
+    }
+    st.marks_dirty = false;
+}
+
 fn step_scan(api: &Api, st: &mut State) {
     let pos = st.scan_pos;
-    let freq = st.freq_at(pos);
+    let freq = st.probe_freq_at(pos);
 
     if st.rssi_bins[pos as usize] != BLACKLIST_SENTINEL {
         (api.retune_rx)(freq, true);
         dwell(api, st.dwell_100us);
         let rssi = (api.read_rssi)();
         st.rssi_bins[pos as usize] = rssi;
-        let bucket = rssi.min(255) as usize;
+        let bucket = (rssi as usize).min(HIST - 1);
         st.hist[bucket] = st.hist[bucket].saturating_add(1);
         st.sweep_samples = st.sweep_samples.saturating_add(1);
         if st.sweep_samples == 1 || rssi > st.sweep_max {
@@ -519,15 +633,16 @@ fn step_scan(api: &Api, st: &mut State) {
     }
 }
 
-fn start_listening(api: &Api, st: &mut State, bin: u16, freq: u32) {
+fn start_listening(api: &Api, st: &mut State, bin: u16, freq: u32, wide: bool) {
     let now = (api.uptime_100us)();
     st.listening = true;
     st.listen_bin = bin;
+    st.listen_hz = freq;
     st.listen_max_raw = 0;
     st.listen_above_100us = now;
     st.listen_start_100us = now;
     st.status_dirty = true;
-    (api.retune_rx)(freq, true);
+    (api.retune_rx)(freq, wide);
     (api.set_af_out)(true);
 }
 
@@ -674,7 +789,7 @@ fn change_ceiling(st: &mut State, up: bool) {
         (st.rssi_ceiling - RSSI_CEILING_STEP).max(RSSI_CEILING_MIN)
     };
     st.apply_trigger();
-    st.peak_y = [GRAPH_BOTTOM as u8; SCREEN_W];
+    fill(&mut st.peak_y, GRAPH_BOTTOM as u8);
     st.dirty = true;
 }
 
@@ -736,19 +851,22 @@ fn commit_freq(api: &Api, st: &mut State) {
     st.sweep_start_100us = (api.uptime_100us)();
 }
 
+/// A line of text: 32 characters is the screen's width in the 5x8 font.
+/// Left uninitialised (only the `n` bytes written are ever read), so making
+/// one costs nothing rather than a call to the runtime's memclr.
 struct Buf {
-    b: [u8; 40],
+    b: [core::mem::MaybeUninit<u8>; 32],
     n: usize,
 }
 
 impl Buf {
     fn new() -> Buf {
-        Buf { b: [0; 40], n: 0 }
+        Buf { b: [core::mem::MaybeUninit::uninit(); 32], n: 0 }
     }
 
     fn ch(&mut self, c: u8) {
         if self.n < self.b.len() {
-            self.b[self.n] = c;
+            self.b[self.n] = core::mem::MaybeUninit::new(c);
             self.n += 1;
         }
     }
@@ -781,7 +899,8 @@ impl Buf {
     }
 
     fn as_slice(&self) -> &[u8] {
-        &self.b[..self.n]
+        // The first `n` bytes have all been written by `ch`.
+        unsafe { core::slice::from_raw_parts(self.b.as_ptr() as *const u8, self.n) }
     }
 }
 
@@ -795,12 +914,11 @@ fn text_line(api: &Api, y: i16, buf: &Buf, fg: u16) {
     text(api, 0, y, buf, fg);
 }
 
+/// Under the trace: the theme's meter colours, rising with height.
 fn fill_color(y: i16) -> u16 {
     let h = (GRAPH_BOTTOM - GRAPH_TOP) as i32;
     let t = (GRAPH_BOTTOM - y) as i32; // 0 at the bottom, h at the top
-    let g = (6 + t * 22 / h) as u16; // 6-bit green
-    let b = (5 + t * 11 / h) as u16; // 5-bit blue
-    (g << 5) | b
+    M + (t * 12 / h) as u16
 }
 
 fn recompute_trace(st: &mut State) {
@@ -824,12 +942,18 @@ fn render_graph(api: &Api, st: &State) {
         -1
     };
 
-    for y in GRAPH_TOP..=GRAPH_BOTTOM {
+    // One row past the graph: its rule, where the channel ticks also go.
+    for y in GRAPH_TOP..=GRAPH_BOTTOM + 1 {
         let fill = fill_color(y);
         let grid_row = (y - GRAPH_TOP) % 22 == 0 || y == GRAPH_BOTTOM;
         for x in 0..SCREEN_W {
             let ty = st.trace_y[x] as i16;
-            row[x] = if y == ty {
+            row[x] = if y >= GRAPH_BOTTOM - 1 && st.marks[x / 8] & (1 << (x % 8)) != 0 {
+                // A tick for each programmed channel in the window.
+                MARKER
+            } else if y > GRAPH_BOTTOM {
+                GRID
+            } else if y == ty {
                 TRACE
             } else if y > ty {
                 fill
@@ -862,7 +986,7 @@ fn render_waterfall(api: &Api, st: &State) {
     let bins = st.bins() as usize;
     let mut y = WF_TOP;
 
-    for i in 0..rows {
+    for i in 0..rows.min(st.wf_redraw as usize) {
         if i < st.wf_fill as usize {
             let r = (st.wf_head as usize + rows - i) % rows;
             let base = r * stride;
@@ -877,7 +1001,7 @@ fn render_waterfall(api: &Api, st: &State) {
                 row[x] = WF_PALETTE[idx as usize];
             }
         } else {
-            row.fill(BLACK);
+            fill(row, BLACK);
         }
         for _ in 0..rh {
             (api.blit)(0, y, SCREEN_W as u16, 1, row.as_ptr());
@@ -907,13 +1031,14 @@ fn draw(api: &Api) -> AppResult {
     if st.full_redraw {
         (api.fill_rect)(0, 0, SCREEN_W as u16, 128, BLACK);
         st.full_redraw = false;
+        st.wf_redraw = WF_H as u8;
         st.bottom = 0;
     }
 
     recompute_trace(st);
     render_graph(api, st);
-    (api.fill_rect)(0, GRAPH_BOTTOM + 1, SCREEN_W as u16, 1, GRID);
     render_waterfall(api, st);
+    st.wf_redraw = 0;
     draw_header(api, st);
     draw_status(api, st);
 
@@ -941,7 +1066,8 @@ const BOTTOM_Y: i16 = WF_TOP + WF_H as i16;
 
 fn draw_status(api: &Api, st: &mut State) {
     let mode = if st.entering_freq { 2 } else if st.listening { 1 } else { 0 };
-    if mode != st.bottom {
+    let fresh = mode != st.bottom;
+    if fresh {
         (api.fill_rect)(0, BOTTOM_Y, SCREEN_W as u16, 128 - BOTTOM_Y as u16, BLACK);
         st.bottom = mode;
         st.meter.drawn = false;
@@ -957,9 +1083,12 @@ fn draw_status(api: &Api, st: &mut State) {
         // The main screen's meter, and the frequency below it.
         let dbm = rssi_to_dbm(st.listen_rssi) as i16;
         (api.draw_meter)(&mut st.meter, BOTTOM_Y, dbm, 0);
-        line1.s(b"RX ");
-        line1.freq(api, st.freq_at(st.listen_bin));
-        text_line(api, LINE2_Y, &line1, TRACE);
+        // Once per listen: the meter redraws only what changes.
+        if fresh {
+            line1.s(b"RX ");
+            line1.freq(api, st.listen_hz);
+            text_line(api, LINE2_Y, &line1, TRACE);
+        }
         return;
     } else if st.peak_valid {
         line1.s(b"P ");
@@ -1008,6 +1137,10 @@ fn draw_status(api: &Api, st: &mut State) {
     }
     text_line(api, LINE2_Y, &line2, GRAY);
 }
+
+/// Small memory routines in place of the library's large ones.
+#[path = "../../../tinymem.rs"]
+mod tinymem;
 
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
