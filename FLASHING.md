@@ -113,6 +113,13 @@ holds a different app.
 py source-changes\replace_app.py COM3 skull_logo.rgb565 64 TEXT apps\text.app
 ```
 
+To swap one app for another, name the app being replaced and give the new file. For example,
+to put FOX HUNT back in place of PAGER:
+
+```
+py source-changes\replace_app.py COM3 skull_logo.rgb565 64 PAGER apps\foxhunt.app
+```
+
 ## Troubleshooting
 
 | Problem | What to try |
