@@ -2,10 +2,7 @@ use super::{icons, TextBuf, SCREEN_H, SCREEN_W};
 use crate::app::{self, ChannelDisplayMode};
 use crate::device::radio::{Modulation, Power, SubAudio};
 use super::{put_0, put_dec, put_num, Sink};
-use embedded_graphics::mono_font::{
-    ascii::{FONT_5X8, FONT_6X10, FONT_9X18},
-    MonoFont,
-};
+use super::font::{Font as MonoFont, FONT_5X8, FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -277,7 +274,7 @@ where
     }
 }
 
-pub fn draw_standby<D>(lcd: &mut D, app: &app::App, cache: &mut Cache)
+pub(crate) fn draw_standby<D>(lcd: &mut D, app: &app::App, cache: &mut Cache)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -722,7 +719,8 @@ where
         let font = if l.name_h >= 18 && name.len() as i32 * BIG_W <= room { &FONT_9X18 } else { &FONT_6X10 };
         let fits = (room / font.character_size.width as i32) as usize;
         let baseline = top + l.name_y + (l.name_h - font.character_size.height as i32) / 2 + font.baseline as i32;
-        text(lcd, &name[..name.len().min(fits)], font, MARGIN, baseline, fg);
+        // get() rather than slicing: no panic path (names are ASCII anyway).
+        text(lcd, name.get(..fits).unwrap_or(name), font, MARGIN, baseline, fg);
     }
 }
 

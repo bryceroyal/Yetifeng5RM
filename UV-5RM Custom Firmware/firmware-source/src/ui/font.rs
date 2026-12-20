@@ -6,22 +6,47 @@
 //! string costs one window per run of lit pixels in a glyph row, and an
 //! opaque one (a background colour given) one window per character.
 
-use embedded_graphics::image::GetPixel;
-use embedded_graphics::mono_font::MonoFont;
+use embedded_graphics::image::{GetPixel, ImageRaw};
+use embedded_graphics::mono_font::{ascii, MonoFont};
 use embedded_graphics::pixelcolor::{BinaryColor, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::{SCREEN_H, SCREEN_W};
 
-/// `c`'s index in `font`'s glyph sheet.
-pub fn glyph(font: &MonoFont<'_>, c: char) -> i32 {
-    font.glyph_mapping.index(c) as i32
+/// A font: embedded-graphics' ASCII bitmaps and metrics, without its glyph
+/// mapping (a search through the character list for every character drawn,
+/// which is kept in flash by any reference to its fonts).
+pub struct Font {
+    pub image: ImageRaw<'static, BinaryColor>,
+    pub character_size: Size,
+    pub character_spacing: u32,
+    pub baseline: u32,
+}
+
+const fn font(f: &MonoFont<'static>) -> Font {
+    Font {
+        image: f.image,
+        character_size: f.character_size,
+        character_spacing: f.character_spacing,
+        baseline: f.baseline,
+    }
+}
+
+pub const FONT_5X8: Font = font(&ascii::FONT_5X8);
+pub const FONT_6X10: Font = font(&ascii::FONT_6X10);
+pub const FONT_9X18: Font = font(&ascii::FONT_9X18);
+
+/// `c`'s index in a font's glyph sheet: the ASCII set runs ' ' to DEL in
+/// order, with '?' for anything else.
+pub fn glyph(_font: &Font, c: char) -> i32 {
+    let u = c as u32;
+    if (0x20..0x80).contains(&u) { u as i32 - 0x20 } else { '?' as i32 - 0x20 }
 }
 
 /// Whether pixel (`dx`, `dy`) of glyph `g` is lit.
 #[inline(never)]
-pub fn lit(font: &MonoFont<'_>, g: i32, dx: i32, dy: i32) -> bool {
+pub fn lit(font: &Font, g: i32, dx: i32, dy: i32) -> bool {
     let w = font.character_size.width as i32;
     let h = font.character_size.height as i32;
     let per_row = font.image.size().width as i32 / w;
@@ -113,7 +138,7 @@ pub fn text<D>(
     s: &str,
     x: i32,
     baseline: i32,
-    font: &MonoFont<'_>,
+    font: &Font,
     fg: Rgb565,
     bg: Option<Rgb565>,
 ) -> i32

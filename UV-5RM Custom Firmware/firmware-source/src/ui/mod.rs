@@ -139,7 +139,7 @@ fn draw_stack_probe<D>(lcd: &mut D)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    use embedded_graphics::mono_font::ascii::FONT_6X10;
+    use self::font::FONT_6X10;
 
     let (used, free) = crate::hal::stackprobe::high_water();
     let mut t: TextBuf<16> = TextBuf::new();

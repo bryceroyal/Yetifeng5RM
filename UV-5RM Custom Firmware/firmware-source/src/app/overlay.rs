@@ -6,8 +6,7 @@ use bf5rh_abi::{
     METER_FORCE, METER_LAST, METER_NO_SIGNAL, METER_RULE,
 };
 use cortex_m::peripheral::{SCB, SYST};
-use embedded_graphics::mono_font::ascii::{FONT_5X8, FONT_6X10, FONT_9X18};
-use embedded_graphics::mono_font::MonoFont;
+use crate::ui::font::{Font as MonoFont, FONT_5X8, FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -608,7 +607,7 @@ fn draw_text_with_font(
     s: &str,
     x: i16,
     y: i16,
-    font: &MonoFont<'_>,
+    font: &MonoFont,
     fg: Rgb565,
     bg: Rgb565,
 ) -> u16 {

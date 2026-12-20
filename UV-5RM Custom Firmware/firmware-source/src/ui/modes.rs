@@ -3,7 +3,7 @@ use super::list::{draw_list, Cache, ListSource};
 use super::{TextBuf, SCREEN_H};
 use crate::app::{self, band_count, band_label, label_str, menu_row, BAND_NAME};
 use super::{put_0, put_dec, Sink};
-use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
+use super::font::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 

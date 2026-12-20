@@ -2,7 +2,7 @@ use super::{TextBuf, SCREEN_H, SCREEN_W};
 use crate::flash_map::{self, Settings};
 use super::{put_0, put_dec, put_num, Sink};
 use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
+use super::font::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;

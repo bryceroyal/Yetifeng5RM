@@ -1,6 +1,6 @@
 use super::list::{draw_list, Cache, ListSource};
 use crate::app;
-use embedded_graphics::mono_font::ascii::FONT_5X8;
+use super::font::FONT_5X8;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 

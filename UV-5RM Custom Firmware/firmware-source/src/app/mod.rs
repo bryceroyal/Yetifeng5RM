@@ -243,64 +243,35 @@ impl<'a> App<'a> {
             .unwrap_or(flash_map::Settings::DEFAULT);
         let battery_cal = storage.read_battery_calibration();
 
-        let mut sides = [
-            side::Side {
-                vfo_chan: ChVfoMode::Vfo,
-                channel_num: 0,
-                freq_step: DEFAULT_STEP_INDEX,
+        let side = side::Side {
+            vfo_chan: ChVfoMode::Vfo,
+            channel_num: 0,
+            freq_step: DEFAULT_STEP_INDEX,
+            rx_freq_hz: default_cfg.freq_hz,
+            tx_freq_hz: default_cfg.tx_freq_hz,
+            freq_dir: 0,
+            offset_hz: 0,
+            reversed: false,
+            rx_only: false,
+            ani_target: None,
+            scramble: 0,
+            busy_lock: false,
+            cfg: default_cfg,
+            name: [0; 12],
+            vfo_backup: side::VfoBackup {
                 rx_freq_hz: default_cfg.freq_hz,
-                tx_freq_hz: default_cfg.tx_freq_hz,
                 freq_dir: 0,
                 offset_hz: 0,
-                reversed: false,
-                rx_only: false,
+                wide_band: default_cfg.wide_band,
+                power: default_cfg.power,
+                subaudio_tx: default_cfg.subaudio_tx,
+                subaudio_rx: default_cfg.subaudio_rx,
                 ani_target: None,
                 scramble: 0,
                 busy_lock: false,
-                cfg: default_cfg,
-                name: [0; 12],
-                vfo_backup: side::VfoBackup {
-                    rx_freq_hz: default_cfg.freq_hz,
-                    freq_dir: 0,
-                    offset_hz: 0,
-                    wide_band: default_cfg.wide_band,
-                    power: default_cfg.power,
-                    subaudio_tx: default_cfg.subaudio_tx,
-                    subaudio_rx: default_cfg.subaudio_rx,
-                    ani_target: None,
-                    scramble: 0,
-                    busy_lock: false,
-                },
             },
-            side::Side {
-                vfo_chan: ChVfoMode::Vfo,
-                channel_num: 0,
-                freq_step: DEFAULT_STEP_INDEX,
-                rx_freq_hz: default_cfg.freq_hz,
-                tx_freq_hz: default_cfg.tx_freq_hz,
-                freq_dir: 0,
-                offset_hz: 0,
-                reversed: false,
-                rx_only: false,
-                ani_target: None,
-                scramble: 0,
-                busy_lock: false,
-                cfg: default_cfg,
-                name: [0; 12],
-                vfo_backup: side::VfoBackup {
-                    rx_freq_hz: default_cfg.freq_hz,
-                    freq_dir: 0,
-                    offset_hz: 0,
-                    wide_band: default_cfg.wide_band,
-                    power: default_cfg.power,
-                    subaudio_tx: default_cfg.subaudio_tx,
-                    subaudio_rx: default_cfg.subaudio_rx,
-                    ani_target: None,
-                    scramble: 0,
-                    busy_lock: false,
-                },
-            },
-        ];
+        };
+        let mut sides = [side.clone(), side];
 
         if let Some(buf) = vfo_payload {
             for (half, s) in sides.iter_mut().enumerate() {
