@@ -40,6 +40,7 @@ pub mod app {
         pub fn dtmf_dial_digit(&self, _idx: usize) -> u8 { 0 }
         pub fn dtmf_dial_len(&self) -> usize { 0 }
         pub fn dual_standby_enabled(&self) -> bool { true }
+        pub fn watch_priority_on(&self) -> bool { true }
         pub fn freq_input_digit(&self, _idx: usize) -> u8 { 0 }
         pub fn freq_input_len(&self) -> usize { 0 }
         pub fn is_key_locked(&self) -> bool { self.busy }

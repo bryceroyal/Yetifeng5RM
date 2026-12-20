@@ -77,7 +77,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ab9d1d6c6719f1fc
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 d5892c8b946acd0c
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -212,7 +212,7 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
 | Menu | What's in it | Saved where |
 |---|---|---|
 | `CURRENT CHANNEL` | `W/N`, `PWR`, `RX TONE`, `TX TONE`, `SHIFT`, `OFFSET`, `RX SCRAMBLE`, `BUSY LOCK`, `SCAN` | On the channel you're on, when you press Menu to confirm |
-| `RADIO` | `SQL`, `MIC GAIN`, `STEP`, `TOT`, `TDR`, `PRI`, `SAVE`, `TXINH`, `SCANMD`, `RIT`, `CH DISP` | One value for the whole radio |
+| `RADIO` | `SQL`, `MIC GAIN`, `STEP`, `TOT`, `TDR`, `WATCH PRIORITY`, `SAVE`, `TXINH`, `SCANMD`, `RIT`, `CH DISP` | One value for the whole radio |
 
 - **Confirm to save:** scrolling through values only previews them. Menu saves, and Exit puts the old
   value back.
@@ -223,10 +223,13 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
   like a volume knob, so if you change it, check how you sound on another radio. Pressing 0 while
   editing returns to `DEFAULT`. The deviation at `DEFAULT` hasn't been measured, so ask someone how
   you sound before relying on it.
-- **`PRI`:** the priority channel; type its number, or 000 for `OFF`. On the main screen, with
-  the squelch closed, the radio checks it for about 35 ms every 3 s. A signal there switches the
-  side to it, and after 5 s of quiet it goes back; a key press keeps you on it. A channel scan
-  visits it every 2 s, whatever band is being scanned. It isn't checked with dual watch on.
+- **`WATCH PRIORITY`:** the channel to keep an eye on; type its number, or 000 for `OFF`. While
+  it's set, the status bar shows `WP` (`DWP` with dual watch, the two sharing their W). On the
+  main screen, with the squelch closed, the radio checks it for about 35 ms every second. A signal
+  there switches the selected side to it, and after 5 s of quiet it goes back; a key press keeps
+  you on it. It works with dual watch too, so three channels are watched; the check happens while
+  the selected side is being listened to. A channel scan visits it every 2 s, whatever band is
+  being scanned.
 - **`ID`** (under `ANI`): this radio's 3-digit ANI ID, sent after the separator when `ANI-TX` is
   on. Until it's set it shows `---` and 000 is sent. Copying settings to another radio copies the
   ID too, so give each radio its own.

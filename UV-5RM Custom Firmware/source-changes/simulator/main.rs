@@ -1326,7 +1326,6 @@ fn test_fm_scan() {
             .collect(),
         Err(_) => vec![ui::theme::scheme::PHOSPHOR.to_vec()],
     };
-    unsafe { ui::font::SEG7_GHOST = std::env::var("SEG7_GHOST").map_or(true, |v| v != "0") };
     // Every 7-segment character at both sizes.
     reset(0);
     let (fg, bg) = (Rgb565::new(31, 40, 0), Rgb565::BLACK);

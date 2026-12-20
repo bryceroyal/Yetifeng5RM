@@ -1132,6 +1132,10 @@ impl<'a> App<'a> {
     pub fn dual_standby_enabled(&self) -> bool {
         self.dual_standby
     }
+    /// Whether a Watch Priority channel is set.
+    pub fn watch_priority_on(&self) -> bool {
+        flash_map::priority_channel(&self.settings).is_some()
+    }
     pub fn power_save_active(&self) -> bool {
         self.power_save
     }

@@ -9,7 +9,7 @@
 //! | 0-29    | The original settings (`flash_map::Settings`), except 2 and 11 |
 //! | 30      | `LAYOUT_MARK` once the free bytes below have been cleared |
 //! | 40-43   | ANI ID: `#` and three digits |
-//! | 44-46   | Priority channel: `P` and the channel number from 0 (u16 LE) |
+//! | 44-46   | Watch Priority channel: `P` and the channel number from 0 (u16 LE) |
 //! | 56-65   | Bands: `N` (`M` before side B had its own), side A's band, custom range low, high (u32 LE) |
 //! | 66      | Mic gain |
 //! | 67      | RX de-emphasis (1 = off) |
