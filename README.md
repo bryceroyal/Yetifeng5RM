@@ -26,6 +26,8 @@ internet or extra hardware.
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
 | **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip |
 | **Scan speeds** | While scanning, press **VFO/MR (orange key)** to switch between `SLOW` (about 10 channels a second, for weak signals), `MED` (about 30) and `FAST` (up to about 120, best on strong signals). The title bar shows the speed and the channels per second. Up/Down change direction |
+| **Squelch tail cut** | The burst of noise after the other radio unkeys is cut about 0.1 s sooner on most transmissions, without needing a tone from the transmitter. Tuned on a night of police dispatch traffic; very weak mobiles may still have a tail |
+| **Toned channels** | On a channel with a receive tone, others' traffic on the same frequency doesn't stop the scan or hold dual watch, and doesn't light the green LED or `RX`. A carrier gets half a second for its tone to be recognised first |
 | **Battery and power** | The battery voltage reads once a second and holds steady; while transmitting it updates live, so you can see the sag under load. The processor sleeps between tasks, the screen's panel sleeps once the backlight is out, and `SAVE` ramps the receiver's naps up the longer it's quiet |
 | **RX timer** | While receiving, the top-left corner counts how long the signal has lasted, where the TX timer shows while you transmit |
 | **FM RADIO** | Themed, with a large 7-segment frequency and the same signal meter as the main screen and scans |
@@ -75,7 +77,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 307e4705097c82b9
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ebce2ad12d290792
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -113,7 +115,9 @@ its main screen, pick where to start:
 
 The page lists your channels under each band. A **band** is a set of channels, like Weather or Air:
 on the radio, press **Search (green key)** to open the Band menu and pick one, then hold **#** to scan
-it, pressing **VFO/MR (orange key)** to change the scan speed. `ALL` is always there.
+it, pressing **VFO/MR (orange key)** to change the scan speed. `ALL` is always there. A and B each
+keep their own band: picking one changes the selected side's band, and **A/B** brings back the
+other side's.
 
 - **Make a band:** click **New band**, and give it a name for the Band menu and a short name for the
   main screen. The radio holds up to 16.

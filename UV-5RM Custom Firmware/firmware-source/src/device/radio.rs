@@ -28,6 +28,16 @@ const TONE_SETTLE_MS: u32 = 2;
 const AF_SETTLE_TICKS: u16 = 1000;
 /// How long muted audio is left to die away before the speaker amp goes off.
 const SPEAKER_FADE_MS: u32 = 20;
+/// On a channel with a receive tone, how long a carrier counts as busy
+/// before its tone has to match: 500 ms (CTCSS decodes in ~250 ms, DCS
+/// can take longer), in 100 us uptime ticks.
+const TONE_WAIT_TICKS: u32 = 5000;
+
+/// How long the lost-carrier readings must last before the squelch-tail
+/// cut mutes: 9 ms, in 100 us uptime ticks (shorter fades on weak mobiles
+/// were mistaken for unkeys).
+const TAIL_HOLD_TICKS: u16 = 90;
+
 /// How long the speaker amp takes to shut down fully, in 100 us uptime
 /// ticks: receive isn't restarted until then. Tuned by ear on a radio: 10 ms
 /// was enough and 0 popped; 30 ms leaves a margin.
@@ -362,6 +372,12 @@ pub struct Radio<'a> {
 
     rssi_open: bool,
     rssi_debounce: u8,
+    /// Squelch-tail cut: when the lost-carrier readings started (uptime
+    /// ticks), and whether the audio is held off until the squelch closes.
+    tail_since: Option<u16>,
+    tail_cut: bool,
+    /// When the carrier last came over squelch (uptime ticks, 32-bit).
+    rssi_opened: u32,
 
     tx_state: bool,
 
@@ -411,6 +427,9 @@ impl<'a> Radio<'a> {
             amp_off_at: 0,
             rssi_open: false,
             rssi_debounce: 0,
+            tail_since: None,
+            tail_cut: false,
+            rssi_opened: 0,
             tx_state: false,
             ani,
             tx_allowed: FreqRanges::hardware(),
@@ -567,6 +586,8 @@ impl<'a> Radio<'a> {
     /// level 3 and learns the noise floor from there.
     fn apply_sql(&mut self, syst: &mut SYST) {
         let auto = self.sql_level >= SQL_AUTO;
+        // A retune to the same frequency (a power-save wake) keeps the floor.
+        let kept = self.auto_floor();
         self.fd6818.set_squelch_level(
             syst,
             self.cfg.freq_hz,
@@ -578,7 +599,10 @@ impl<'a> Radio<'a> {
         self.auto_n = 0;
         self.auto_busy = 0;
         self.auto_freq = self.cfg.freq_hz;
-        let seed = core::mem::take(&mut self.auto_seed);
+        let seed = match core::mem::take(&mut self.auto_seed) {
+            0 => kept,
+            s => s,
+        };
         if auto && seed != 0 {
             self.set_auto_floor(syst, seed);
         }
@@ -594,6 +618,12 @@ impl<'a> Radio<'a> {
     pub fn squelch_marks(&self) -> (u8, u8) {
         let open = if self.sql_level == 0 { 0 } else { self.fd6818.sq_th_in };
         (open, self.auto_floor())
+    }
+
+    /// The frequency AUTO last learned on and its floor there (0 = none),
+    /// read before a retune so the floor can be kept for that frequency.
+    pub fn auto_learned(&self) -> (u32, u8) {
+        (self.auto_freq, self.auto_floor())
     }
 
     /// AUTO's floor on this frequency (0 = not measured, or not AUTO).
@@ -919,8 +949,68 @@ impl<'a> Radio<'a> {
         self.rssi_open
     }
 
+    fn has_rx_tone(&self) -> bool {
+        !matches!(self.cfg.subaudio_rx, SubAudio::None)
+    }
+
+    /// Whether the channel is in use for the scan, dual watch, priority and
+    /// the RX indicator: a carrier over squelch, but on a channel with a
+    /// receive tone only once the tone matches (after `TONE_WAIT_TICKS`
+    /// for it to decode). Other users of a shared repeater or GMRS channel
+    /// then no longer stop the scan or hold dual watch with no audio.
+    pub fn signal_busy(&self) -> bool {
+        self.audio_open
+            || (self.rssi_open
+                && (!self.has_rx_tone()
+                    || crate::hal::uptime::now32().wrapping_sub(self.rssi_opened)
+                        < TONE_WAIT_TICKS))
+    }
+
+    /// For the RX LED and indicator: audio open, or a carrier on a channel
+    /// without a receive tone (not the tone wait `signal_busy` allows).
+    pub fn rx_heard(&self) -> bool {
+        self.audio_open || (self.rssi_open && !self.has_rx_tone())
+    }
+
     pub fn chip_squelch_open(&mut self, syst: &mut SYST) -> bool {
         self.fd6818.squelch_open(syst)
+    }
+
+    /// Squelch-tail cut, run on every main-loop pass while receiving. The
+    /// chip's squelch closes ~80 ms after the other radio unkeys and the
+    /// debounce here adds ~30 ms, all of it heard as noise; the noise and
+    /// glitch readings show the lost carrier within ~3 ms. Readings that
+    /// stay that way for `TAIL_HOLD_TICKS` mute. The audio stays off until
+    /// the chip's squelch closes, or comes back if the noise reading drops
+    /// again (a deep fade that recovered).
+    pub fn poll_tail_cut(&mut self, syst: &mut SYST) {
+        if self.tail_cut {
+            if self.fd6818.noise_quiet(syst) {
+                self.tail_cut = false;
+            }
+            return;
+        }
+        if !self.audio_open || self.monitor || !self.fd6818.carrier_dropped(syst) {
+            self.tail_since = None;
+            return;
+        }
+        let now = crate::hal::uptime::now();
+        let since = *self.tail_since.get_or_insert(now);
+        if now.wrapping_sub(since) < TAIL_HOLD_TICKS {
+            return;
+        }
+        self.tail_since = None;
+        self.tail_cut = true;
+        self.audio_open = false;
+        self.sq_debounce = 0;
+        self.speaker_off_quietly(syst);
+        self.fd6818.set_af_out(
+            syst,
+            AfOutState::Mute,
+            self.cfg.wide_band,
+            self.cfg.modulation,
+        );
+        board::set_rx_led(self.gpioa, false);
     }
 
     pub fn poll_squelch(
@@ -948,7 +1038,13 @@ impl<'a> Radio<'a> {
             if self.rssi_debounce >= debounce_ticks {
                 self.rssi_open = rssi_open;
                 self.rssi_debounce = 0;
-                board::set_rx_led(self.gpioa, rssi_open);
+                if rssi_open {
+                    self.rssi_opened = crate::hal::uptime::now32();
+                }
+                // With a receive tone the LED waits for the tone (below).
+                if !rssi_open || !self.has_rx_tone() {
+                    board::set_rx_led(self.gpioa, rssi_open);
+                }
             }
         } else {
             self.rssi_debounce = 0;
@@ -960,7 +1056,10 @@ impl<'a> Radio<'a> {
                 self.fd6818.subaudio_matched(syst)
             }
         };
-        let open = self.monitor || (rssi_open && tone_ok);
+        if !self.rssi_open {
+            self.tail_cut = false;
+        }
+        let open = self.monitor || (rssi_open && tone_ok && !self.tail_cut);
         if open != self.audio_open {
             self.sq_debounce += 1;
             if self.sq_debounce >= debounce_ticks {

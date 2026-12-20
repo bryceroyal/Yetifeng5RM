@@ -92,15 +92,12 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST, signal: bool) {
         return;
     }
 
-    // Tune the master side to the priority channel for a moment. AUTO
-    // squelch starts from the scan's learned floor for that frequency, and
-    // gets the current channel's floor back afterwards.
-    let floor = app.radio.auto_floor();
+    // Tune the master side to the priority channel for a moment (AUTO
+    // squelch keeps each frequency's learned floor across the retunes).
     let mut pri = app.sides[app.master].clone();
     let ch = app.storage.read_channel(num);
     pri.load_channel(num, &ch);
     let orig = core::mem::replace(&mut app.sides[app.master], pri);
-    scan::seed_floor(app);
     app.apply_watching_to_radio(syst);
     delay::ms(syst, SETTLE_MS);
     let found = app.radio.rssi_maybe_signal(syst, 0) && {
@@ -112,7 +109,6 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST, signal: bool) {
         app.pri.hold = HOLD_TICKS;
     } else {
         app.sides[app.master] = orig;
-        app.radio.auto_seed = floor;
         app.apply_watching_to_radio(syst);
     }
 }

@@ -495,6 +495,10 @@ fn main() -> ! {
         }
         let due30 = due10 && block10_count == 0;
 
+        if !app.is_transmitting() && (!running_app || app::overlay::app_holds_rx()) {
+            app.radio_mut().poll_tail_cut(&mut cp.SYST);
+        }
+
         // Scanning: read the squelch and step on every pass, not only on the
         // 10 ms ones.
         if !due10 && app.scan_fast() {
@@ -503,7 +507,7 @@ fn main() -> ! {
         }
 
         if due10 {
-            let rx_active = app.rssi_open() || app.audio_open();
+            let rx_active = app.signal_busy();
             if !app.is_transmitting()
                 && (!running_app || app::overlay::app_holds_rx())
             {
@@ -531,7 +535,7 @@ fn main() -> ! {
                 app::overlay::tick(&mut app, &mut cp.SYST, dt10 as u32);
             }
 
-            board::set_rx_led(&dp.gpioa, rx_active && !app.is_transmitting());
+            board::set_rx_led(&dp.gpioa, app.rx_heard() && !app.is_transmitting());
             board::set_tx_led(&dp.gpioa, app.is_transmitting());
             let light =
                 app.backlight_should_be_on() || app::overlay::backlight_hold();

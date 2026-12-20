@@ -150,20 +150,27 @@ pub(super) fn clear_floors() {
 /// the hop after carries on from where the scan was.
 const PRIORITY_MS: u32 = 2000;
 
-/// Seeds AUTO squelch with the learned floor for the master side's
-/// frequency (its 12.5 kHz bin, else its range's).
-pub(super) fn seed_floor(app: &mut App) {
-    let floors = unsafe { &*core::ptr::addr_of!(FLOORS) };
-    let (bin, range) = floor_slots(app);
+/// On every retune (scan hops, dual watch, priority looks, power-save
+/// wakes on the other side): keeps AUTO's learned floor for the frequency
+/// being left, and seeds AUTO for `hz` with its 12.5 kHz bin's floor, else
+/// its range's.
+pub(super) fn swap_floor(app: &mut App, hz: u32) {
+    let floors = unsafe { &mut *core::ptr::addr_of_mut!(FLOORS) };
+    let (left_hz, f) = app.radio.auto_learned();
+    if f != 0 {
+        let (bin, range) = floor_slots(left_hz);
+        floors[bin] = f;
+        floors[range] = f;
+    }
+    let (bin, range) = floor_slots(hz);
     app.radio.auto_seed = match floors[bin] {
         0 => floors[range],
         f => f,
     };
 }
 
-/// The current frequency's and frequency range's places in FLOORS.
-fn floor_slots(app: &App) -> (usize, usize) {
-    let hz = app.sides[app.master].rx_freq_hz;
+/// A frequency's and its range's places in FLOORS.
+fn floor_slots(hz: u32) -> (usize, usize) {
     let mhz = hz / 1_000_000;
     let bin = (hz / 12_500) as usize & 127 | if mhz < 300 { 0 } else { 128 };
     let range = 256 + if mhz < 200 { 0 } else if mhz < 300 { 1 } else if mhz < 400 { 2 } else { 3 };
@@ -172,13 +179,6 @@ fn floor_slots(app: &App) -> (usize, usize) {
 
 fn hop(app: &mut App, syst: &mut SYST) {
     let up = app.scan.up;
-    let floors = unsafe { &mut *core::ptr::addr_of_mut!(FLOORS) };
-    let (bin, range) = floor_slots(app);
-    let f = app.radio.auto_floor();
-    if f != 0 {
-        floors[bin] = f;
-        floors[range] = f;
-    }
     match app.sides[app.master].vfo_chan {
         ChVfoMode::Channel => {
             let from = app.scan.resume.take().unwrap_or(app.sides[app.master].channel_num);
@@ -209,7 +209,6 @@ fn hop(app: &mut App, syst: &mut SYST) {
             s.refresh_cfg_freqs();
         }
     }
-    seed_floor(app);
     app.scan.phase = ScanPhase::Scanning;
     app.scan.open_at = None;
     app.scan.checks = 0;
@@ -248,7 +247,7 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
     if app.mode != Mode::Scan {
         return;
     }
-    let squelch_open = app.radio.rssi_open();
+    let squelch_open = app.radio.signal_busy();
 
     match app.scan.phase {
         ScanPhase::Scanning => {

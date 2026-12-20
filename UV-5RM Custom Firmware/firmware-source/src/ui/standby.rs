@@ -581,7 +581,7 @@ fn draw_rx_status<D>(
 
     let text_kind = if transmitting_here {
         RxStatusText::Tx
-    } else if is_watching && (app.is_monitor() || app.rssi_open()) {
+    } else if is_watching && (app.is_monitor() || app.rx_heard()) {
         if app.rx_blink_on() {
             RxStatusText::Rx
         } else {
