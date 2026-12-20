@@ -724,6 +724,10 @@ impl<'a> Radio<'a> {
         self.fd6818.enter_dtmf_mode(syst, false);
     }
 
+    pub fn set_ani_id(&mut self, id: [u8; 3]) {
+        self.ani.machine_id = id;
+    }
+
     pub fn send_ani(&mut self, syst: &mut SYST, target: [u8; 3]) {
         let digits = [
             target[0],

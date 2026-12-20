@@ -55,6 +55,10 @@ pub(super) struct ScanState {
     /// The band's first and last channels marked for scanning.
     lo: u16,
     hi: u16,
+    /// When the priority channel was last visited, and the channel to carry
+    /// on from after the visit.
+    pri_at: u32,
+    resume: Option<u16>,
 }
 
 impl ScanState {
@@ -72,6 +76,8 @@ impl ScanState {
             speed: SPEED_DEFAULT,
             lo: 0,
             hi: MAX_CHANNEL_NUM,
+            pri_at: 0,
+            resume: None,
         }
     }
 }
@@ -99,6 +105,7 @@ fn wrap_freq(freq_hz: u32, step_hz: u32, up: bool, lo: u32, hi: u32) -> u32 {
 }
 
 pub(super) fn enter(app: &mut App, syst: &mut SYST) {
+    app.scan.resume = None;
     let (mut lo, mut hi) = (0, MAX_CHANNEL_NUM);
     if app.sides[app.master].vfo_chan == ChVfoMode::Channel {
         // Searching down from slot 0 wraps to the top first.
@@ -139,6 +146,21 @@ pub(super) fn clear_floors() {
     unsafe { (*core::ptr::addr_of_mut!(FLOORS)).fill(0) }
 }
 
+/// Every 2 s a channel scan's next hop goes to the priority channel instead;
+/// the hop after carries on from where the scan was.
+const PRIORITY_MS: u32 = 2000;
+
+/// Seeds AUTO squelch with the learned floor for the master side's
+/// frequency (its 12.5 kHz bin, else its range's).
+pub(super) fn seed_floor(app: &mut App) {
+    let floors = unsafe { &*core::ptr::addr_of!(FLOORS) };
+    let (bin, range) = floor_slots(app);
+    app.radio.auto_seed = match floors[bin] {
+        0 => floors[range],
+        f => f,
+    };
+}
+
 /// The current frequency's and frequency range's places in FLOORS.
 fn floor_slots(app: &App) -> (usize, usize) {
     let hz = app.sides[app.master].rx_freq_hz;
@@ -159,8 +181,15 @@ fn hop(app: &mut App, syst: &mut SYST) {
     }
     match app.sides[app.master].vfo_chan {
         ChVfoMode::Channel => {
-            let from = app.sides[app.master].channel_num;
-            if let Some(next) = find_next_scan_channel(app, from, up) {
+            let from = app.scan.resume.take().unwrap_or(app.sides[app.master].channel_num);
+            let now = crate::hal::uptime::now32();
+            let pri = super::priority::channel(app)
+                .filter(|&p| p != from && now.wrapping_sub(app.scan.pri_at) >= PRIORITY_MS * T_MS);
+            if let Some(p) = pri {
+                app.scan.pri_at = now;
+                app.scan.resume = Some(from);
+                app.load_channel_num(p);
+            } else if let Some(next) = find_next_scan_channel(app, from, up) {
                 app.load_channel_num(next);
             }
         }
@@ -180,11 +209,7 @@ fn hop(app: &mut App, syst: &mut SYST) {
             s.refresh_cfg_freqs();
         }
     }
-    let (bin, range) = floor_slots(app);
-    app.radio.auto_seed = match floors[bin] {
-        0 => floors[range],
-        f => f,
-    };
+    seed_floor(app);
     app.scan.phase = ScanPhase::Scanning;
     app.scan.open_at = None;
     app.scan.checks = 0;

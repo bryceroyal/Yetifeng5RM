@@ -20,6 +20,7 @@ pub(super) fn dispatch(app: &mut App, syst: &mut SYST, ev: KeyEvent) {
     }
 
     app.reset_key_idle();
+    super::priority::keep(app);
     app.vox_det_dly = VOX_HOLD_AFTER_KEY_TICKS;
     app.note_power_save_activity(syst);
     app.note_backlight_activity();

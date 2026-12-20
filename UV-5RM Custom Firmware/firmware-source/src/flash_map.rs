@@ -522,6 +522,32 @@ pub struct Settings {
     pub obs_lon: i32,
 }
 
+/// Marker before this radio's 3-digit ANI ID in settings bytes 40-43, the
+/// first line of boot text (the MSG boot screen now shows the logo, so the
+/// text is never read). Old text there lacks the marker and reads as unset.
+pub const ANI_ID_MAGIC: u8 = b'#';
+
+/// This radio's ANI ID digits (each 0-9), or 000 if none has been set.
+pub fn ani_id(s: &Settings) -> [u8; 3] {
+    let b = &s.boot_text_line1;
+    if b[0] == ANI_ID_MAGIC && b[1..4].iter().all(|&d| d <= 9) {
+        [b[1], b[2], b[3]]
+    } else {
+        [0; 3]
+    }
+}
+
+/// Marker before the priority channel number (u16, from 0) in settings
+/// bytes 44-46, the same unread boot text.
+pub const PRIORITY_MAGIC: u8 = b'P';
+
+/// The priority channel (from 0), if one is set.
+pub fn priority_channel(s: &Settings) -> Option<u16> {
+    let b = &s.boot_text_line1;
+    let n = u16::from_le_bytes([b[5], b[6]]);
+    (b[4] == PRIORITY_MAGIC && n <= 999).then_some(n)
+}
+
 /// `obs_lat`/`obs_lon` value meaning "the user has not set a position".
 /// Out of range for both, so it can never collide with a real coordinate.
 pub const COORD_NOT_SET: i32 = i32::MAX;

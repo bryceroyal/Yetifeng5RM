@@ -432,6 +432,8 @@ pub enum SettingItem {
     ChDisp,
     AniTx,
     AniCall,
+    AniId,
+    Pri,
     Side1Short,
     Side1Long,
     Side2Short,
@@ -474,7 +476,7 @@ impl SettingsGroup {
     fn label(self) -> &'static str {
         match self {
             SettingsGroup::Channel => "CURRENT CHANNEL",
-            SettingsGroup::Radio => "ALL CHANNELS",
+            SettingsGroup::Radio => "RADIO",
             SettingsGroup::Sig => "AUDIO",
             SettingsGroup::Display => "DISP",
             SettingsGroup::Keys => "KEYS",
@@ -490,7 +492,7 @@ impl SettingsGroup {
             SettingsGroup::Channel => &[Wn, TxPr, RxCts, TxCts, Sftd, Offse, Scrm, BusyLock, ChScan],
             #[cfg(feature = "g_radio")]
             SettingsGroup::Radio => &[
-                Sql, Mic, Step, Tot, Tdr, Save, TxForbid, ScanMd, Rit, ChDisp,
+                Sql, Mic, Step, Tot, Tdr, Pri, Save, TxForbid, ScanMd, Rit, ChDisp,
             ],
             #[cfg(feature = "g_audio")]
             SettingsGroup::Sig => {
@@ -504,7 +506,7 @@ impl SettingsGroup {
                 BandLong,
             ],
             #[cfg(feature = "g_ani")]
-            SettingsGroup::Ani => &[AniTx, AniCall],
+            SettingsGroup::Ani => &[AniTx, AniCall, AniId],
             #[cfg(feature = "g_system")]
             SettingsGroup::System => &[
                 FLock, Lat, Lon, BattCal, BootMode, BootSnd, Info, ChipId,
@@ -522,6 +524,8 @@ impl SettingItem {
         match self {
             #[cfg(feature = "g_radio")]
             Sql => "SQL",
+            #[cfg(feature = "g_radio")]
+            Pri => "PRI",
             #[cfg(feature = "g_radio")]
             Mic => "MIC GAIN",
             #[cfg(feature = "g_radio")]
@@ -604,6 +608,8 @@ impl SettingItem {
             AniTx => "ANI-TX",
             #[cfg(feature = "g_ani")]
             AniCall => "CALL",
+            #[cfg(feature = "g_ani")]
+            AniId => "ID",
 
             #[cfg(feature = "g_system")]
             FLock => "FLOCK",
@@ -634,6 +640,8 @@ impl SettingItem {
             self,
             SettingItem::Offse
                 | SettingItem::BattCal
+                | SettingItem::AniId
+                | SettingItem::Pri
                 | SettingItem::Lat
                 | SettingItem::Lon
                 | SettingItem::Info
@@ -890,6 +898,16 @@ fn dispatch_items(api: &Api, kind: u8, id: u8, mut st: ItemsState) -> Phase {
         dispatch_battery_input(api, kind, id, &mut st);
         return Phase::Items(st);
     }
+    #[cfg(feature = "g_ani")]
+    if st.editing && item == SettingItem::AniId {
+        dispatch_code_input(api, kind, id, &mut st, store_ani_id);
+        return Phase::Items(st);
+    }
+    #[cfg(feature = "g_radio")]
+    if st.editing && item == SettingItem::Pri {
+        dispatch_code_input(api, kind, id, &mut st, store_priority);
+        return Phase::Items(st);
+    }
     #[cfg(feature = "g_system")]
     if st.editing && matches!(item, SettingItem::Lat | SettingItem::Lon) {
         dispatch_coord_input(api, kind, id, item == SettingItem::Lat, &mut st);
@@ -938,6 +956,10 @@ fn dispatch_items_scalar(
                     SettingItem::Offse => st.offset_input.clear(),
                     #[cfg(feature = "g_system")]
                     SettingItem::BattCal => st.battery_input.clear(),
+                    #[cfg(feature = "g_ani")]
+                    SettingItem::AniId => st.battery_input.clear(),
+                    #[cfg(feature = "g_radio")]
+                    SettingItem::Pri => st.battery_input.clear(),
                     #[cfg(feature = "g_system")]
                     SettingItem::Lat => {
                         st.lat_input.clear();
@@ -1098,6 +1120,69 @@ fn commit_offset_input(api: &Api, st: &mut ItemsState) {
     }
     st.offset_input.clear();
     st.editing = false;
+}
+
+/// This radio's ANI ID: settings bytes 40-43 (the unread first line of boot
+/// text) hold a marker and three digits; the firmware reads them back.
+#[cfg(feature = "g_ani")]
+const ANI_ID_MAGIC: u8 = b'#';
+
+#[cfg(feature = "g_ani")]
+fn ani_id(s: &Settings) -> Option<[u8; 3]> {
+    let b = &s.boot_text_and_tune;
+    (b[0] == ANI_ID_MAGIC && b[1..4].iter().all(|&d| d <= 9)).then(|| [b[1], b[2], b[3]])
+}
+
+#[cfg(feature = "g_ani")]
+fn store_ani_id(b: &mut [u8], v: u32) {
+    b[0] = ANI_ID_MAGIC;
+    b[1] = (v / 100) as u8;
+    b[2] = (v / 10 % 10) as u8;
+    b[3] = (v % 10) as u8;
+}
+
+/// The priority channel: settings bytes 44-46 (more unread boot text) hold
+/// a marker and the channel number from 0; 000 typed turns it off.
+#[cfg(feature = "g_radio")]
+const PRIORITY_MAGIC: u8 = b'P';
+
+#[cfg(feature = "g_radio")]
+fn priority(s: &Settings) -> Option<u32> {
+    let b = &s.boot_text_and_tune;
+    let n = u16::from_le_bytes([b[5], b[6]]) as u32;
+    (b[4] == PRIORITY_MAGIC && n < 999).then_some(n + 1)
+}
+
+#[cfg(feature = "g_radio")]
+fn store_priority(b: &mut [u8], v: u32) {
+    b[4] = if v == 0 { 0 } else { PRIORITY_MAGIC };
+    b[5..7].copy_from_slice(&(v.saturating_sub(1) as u16).to_le_bytes());
+}
+
+/// A 3-digit code typed in (the ANI ID, the priority channel): digits go in
+/// one at a time and the third saves, through `store`, into the settings'
+/// bytes from 40. EXIT deletes a digit, and on an empty entry leaves the
+/// value unchanged.
+#[cfg(any(feature = "g_ani", feature = "g_radio"))]
+fn dispatch_code_input(api: &Api, kind: u8, id: u8, st: &mut ItemsState, store: fn(&mut [u8], u32)) {
+    if kind != KIND_SINGLE {
+        return;
+    }
+    if let Some(digit) = digit_value(id) {
+        st.battery_input.push(digit);
+        if st.battery_input.is_full() {
+            store(&mut st.settings.boot_text_and_tune, st.battery_input.value());
+            commit_settings(api, &st.settings);
+            st.battery_input.clear();
+            st.editing = false;
+        }
+        return;
+    }
+    match id {
+        KEY_EXIT if st.battery_input.is_empty() => st.editing = false,
+        KEY_EXIT => st.battery_input.backspace(),
+        _ => {}
+    }
 }
 
 #[cfg(feature = "g_system")]
@@ -1660,6 +1745,10 @@ fn value_text_for(
         if item == BattCal {
             return st.battery_input.write_display_into(1, out);
         }
+        #[cfg(any(feature = "g_ani", feature = "g_radio"))]
+        if matches!(item, AniId | Pri) {
+            return st.battery_input.write_display_into(3, out);
+        }
         #[cfg(feature = "g_system")]
         if matches!(item, Lat | Lon) {
             let is_lat = item == Lat;
@@ -1737,6 +1826,25 @@ fn value_text_for(
                 _ => "NONE",
             },
         ),
+        #[cfg(feature = "g_radio")]
+        Pri => match priority(&st.settings) {
+            Some(n) => {
+                let mut w = Out::new(out);
+                w.u32(n, 3);
+                w.len
+            }
+            None => write_str(out, "OFF"),
+        },
+        #[cfg(feature = "g_ani")]
+        AniId => match ani_id(&st.settings) {
+            Some(d) => {
+                for (o, d) in out.iter_mut().zip(d) {
+                    *o = b'0' + d;
+                }
+                3
+            }
+            None => write_str(out, "---"),
+        },
         #[cfg(feature = "g_system")]
         BattCal => {
             let raw12 = (api.battery_raw12_avg)() as u32;

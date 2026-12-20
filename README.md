@@ -22,7 +22,7 @@ internet or extra hardware.
 | **FOX HUNT** | Signal meter and rough distance estimate for finding a transmitter. Not installed by default (the radio has 9 app slots); `apps/foxhunt.app` can replace any app, see FLASHING.md |
 | **SEARCH/QT SCAN** | Finds a nearby signal's frequency, or the tone on your channel; press 1 to switch |
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
-| **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `ALL CHANNELS`, with adjustable mic gain |
+| **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `RADIO` (the whole radio), with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
 | **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip |
 | **Scan speeds** | While scanning, press **VFO/MR (orange key)** to switch between `SLOW` (about 10 channels a second, for weak signals), `MED` (about 30) and `FAST` (up to about 120, best on strong signals). The title bar shows the speed and the channels per second. Up/Down change direction |
@@ -75,7 +75,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ea1ab580b929795c
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 307e4705097c82b9
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -206,12 +206,12 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
 
 ## Settings
 
-`SETTINGS` splits the old `RADIO` menu in two, so it's clear what a change affects:
+`SETTINGS` splits the stock radio menu in two, so it's clear what a change affects:
 
 | Menu | What's in it | Saved where |
 |---|---|---|
 | `CURRENT CHANNEL` | `W/N`, `PWR`, `RX TONE`, `TX TONE`, `SHIFT`, `OFFSET`, `RX SCRAMBLE`, `BUSY LOCK`, `SCAN` | On the channel you're on, when you press Menu to confirm |
-| `ALL CHANNELS` | `SQL`, `MIC GAIN`, `STEP`, `TOT`, `TDR`, `SAVE`, `TXINH`, `SCANMD`, `RIT`, `CH DISP` | One value for the whole radio |
+| `RADIO` | `SQL`, `MIC GAIN`, `STEP`, `TOT`, `TDR`, `PRI`, `SAVE`, `TXINH`, `SCANMD`, `RIT`, `CH DISP` | One value for the whole radio |
 
 - **Confirm to save:** scrolling through values only previews them. Menu saves, and Exit puts the old
   value back.
@@ -222,6 +222,13 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
   like a volume knob, so if you change it, check how you sound on another radio. Pressing 0 while
   editing returns to `DEFAULT`. The deviation at `DEFAULT` hasn't been measured, so ask someone how
   you sound before relying on it.
+- **`PRI`:** the priority channel; type its number, or 000 for `OFF`. On the main screen, with
+  the squelch closed, the radio checks it for about 35 ms every 3 s. A signal there switches the
+  side to it, and after 5 s of quiet it goes back; a key press keeps you on it. A channel scan
+  visits it every 2 s, whatever band is being scanned. It isn't checked with dual watch on.
+- **`ID`** (under `ANI`): this radio's 3-digit ANI ID, sent after the separator when `ANI-TX` is
+  on. Until it's set it shows `---` and 000 is sent. Copying settings to another radio copies the
+  ID too, so give each radio its own.
 - **`RX DE-EMPH`** (under `AUDIO`): `ON`, the default, gives smoother received audio with less hiss.
   `OFF` gives brighter, punchier audio for weak or muffled stations. It takes effect when you
   leave `SETTINGS`.

@@ -351,7 +351,8 @@ fn main() -> ! {
         modulation: Modulation::Fm,
     };
 
-    // FIXME: placeholder
+    // The ID itself comes from the settings (`flash_map::ani_id`), applied
+    // with the rest of them in `App::new`.
     let ani = AniConfig::from_raw([0, 0, 0], 0);
     let radio = Radio::new(rfic, &dp.gpioa, &dp.gpiob, &dp.adc, cfg, ani);
 
@@ -510,6 +511,7 @@ fn main() -> ! {
             }
             app.radio_mut().poll_auto_squelch(&mut cp.SYST);
             app.poll_dual_standby(&mut cp.SYST, rx_active);
+            app.poll_priority(&mut cp.SYST, rx_active);
             app.poll_power_save(&mut cp.SYST);
             app.poll_auto_lock(&mut cp.SYST, rx_active);
             app.poll_backlight();

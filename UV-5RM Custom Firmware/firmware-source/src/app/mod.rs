@@ -5,6 +5,7 @@ mod keys;
 mod launcher;
 mod modes;
 pub(crate) mod overlay;
+mod priority;
 mod scan;
 mod settings;
 mod side;
@@ -212,6 +213,7 @@ pub struct App<'a> {
     bl_idle_ticks: u16,
 
     scan: scan::ScanState,
+    pri: priority::PriState,
 
     /// fm radio chip drvier
     /// keep for overlay::api_fm_*
@@ -389,6 +391,7 @@ impl<'a> App<'a> {
             ps_cycle_ticks: 0,
             bl_idle_ticks: backlight_ticks(settings.backlight_time),
             scan: scan::ScanState::new(),
+            pri: priority::PriState::new(),
             fm_radio,
             utc_secs: bf5rh_abi::UTC_NOT_SET,
             utc_frac: 0,
@@ -405,6 +408,7 @@ impl<'a> App<'a> {
         self.radio.set_rptrl(s.rptrl);
         self.radio.set_beeps_enabled(s.beeps_switch);
         self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
+        self.radio.set_ani_id(flash_map::ani_id(&s));
         // Settings byte 67: 1 turns RX de-emphasis off; anything else leaves it on.
         self.radio.set_rx_deemph(s.boot_text_line2[11] != 1);
         // Byte 69: BRIGHT 1..=8 (else full). Byte 70: CONTRAST 1..=4, darkest
@@ -457,6 +461,10 @@ impl<'a> App<'a> {
             self.watching = self.master;
             self.apply_watching_to_radio(syst);
         }
+    }
+
+    pub fn poll_priority(&mut self, syst: &mut SYST, signal_present: bool) {
+        priority::poll(self, syst, signal_present);
     }
 
     pub fn poll_dual_standby(&mut self, syst: &mut SYST, signal_present: bool) {
