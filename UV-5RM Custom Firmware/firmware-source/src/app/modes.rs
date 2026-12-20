@@ -80,33 +80,53 @@ const DEFAULT_RANGE_HZ: (u32, u32) = (144_000_000, 148_000_000);
 
 /// `boot_text_line2` isn't shown in logo boot mode, so it carries the mode
 /// and range across power cycles without changing the settings record size
-/// that the settings app and CPS tools depend on.
-const STORE_MAGIC: u8 = b'M';
+/// that the settings app and CPS tools depend on: byte 1 is side A's band,
+/// byte 15 side B's ('N' records; 'M' ones from before had one band).
+const STORE_MAGIC: u8 = b'N';
+const STORE_MAGIC_ONE_BAND: u8 = b'M';
 
-pub(super) fn restore(settings: &Settings, storage: &mut Storage) -> (u8, u32, u32) {
-    let b = &settings.boot_text_line2;
-    if b[0] != STORE_MAGIC || b[1] > CUSTOM {
-        return (0, DEFAULT_RANGE_HZ.0, DEFAULT_RANGE_HZ.1);
-    }
-    // A band deleted from the PC since last time falls back to ALL.
-    let mode = if b[1] == 0 || b[1] == CUSTOM || band_label(storage, b[1]).is_some() {
-        b[1]
+/// A stored band, or ALL if it's out of range or was deleted from the PC.
+fn valid_mode(storage: &mut Storage, m: u8) -> u8 {
+    if m == 0 || m == CUSTOM || (m < CUSTOM && band_label(storage, m).is_some()) {
+        m
     } else {
         0
-    };
-    let lo = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
-    let hi = u32::from_le_bytes([b[6], b[7], b[8], b[9]]);
-    if range_valid(lo, hi) {
-        (mode, lo, hi)
-    } else {
-        (mode, DEFAULT_RANGE_HZ.0, DEFAULT_RANGE_HZ.1)
     }
 }
 
+/// Side A's band, side B's band, and the custom range.
+pub(super) fn restore(settings: &Settings, storage: &mut Storage) -> (u8, u8, u32, u32) {
+    let b = &settings.boot_text_line2;
+    if b[0] != STORE_MAGIC && b[0] != STORE_MAGIC_ONE_BAND {
+        return (0, 0, DEFAULT_RANGE_HZ.0, DEFAULT_RANGE_HZ.1);
+    }
+    let a = valid_mode(storage, b[1]);
+    let other = if b[0] == STORE_MAGIC { valid_mode(storage, b[15]) } else { a };
+    let lo = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
+    let hi = u32::from_le_bytes([b[6], b[7], b[8], b[9]]);
+    if range_valid(lo, hi) {
+        (a, other, lo, hi)
+    } else {
+        (a, other, DEFAULT_RANGE_HZ.0, DEFAULT_RANGE_HZ.1)
+    }
+}
+
+/// A/B: the new active side brings its own band (`master` already changed).
+pub(super) fn swap_side_band(app: &mut App) {
+    core::mem::swap(&mut app.chan_mode, &mut app.other_mode);
+    app.band_label = band_label(&mut app.storage, app.chan_mode).unwrap_or([0; BAND_LABEL]);
+}
+
 fn persist(app: &mut App) {
+    let (a, b_side) = if app.master == 0 {
+        (app.chan_mode, app.other_mode)
+    } else {
+        (app.other_mode, app.chan_mode)
+    };
     let b = &mut app.settings.boot_text_line2;
     b[0] = STORE_MAGIC;
-    b[1] = app.chan_mode;
+    b[1] = a;
+    b[15] = b_side;
     b[2..6].copy_from_slice(&app.range_lo_hz.to_le_bytes());
     b[6..10].copy_from_slice(&app.range_hi_hz.to_le_bytes());
     app.save_settings();

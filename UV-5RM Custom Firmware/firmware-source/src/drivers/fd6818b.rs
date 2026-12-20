@@ -1617,6 +1617,21 @@ impl<'a> Fd6818<'a> {
     }
 
     /// REG 0x67[8:1]：RSSI
+    /// True when the receiver hears the noise and glitch burst of a carrier
+    /// that has just gone (noise 0x65 and glitch 0x63 jump together within
+    /// ~3 ms of the other radio unkeying). Tuned on 8.5 h of dispatch
+    /// traffic: in-signal noise peaks at 53 on weak mobiles, unkey tails
+    /// sit at 55-65 with glitch 90-230.
+    pub fn carrier_dropped(&mut self, syst: &mut SYST) -> bool {
+        self.read_reg(syst, 0x65) & 0x7F >= 55 && self.read_reg(syst, 0x63) & 0xFF >= 50
+    }
+
+    /// True once the noise reading is below the tail level again (a fade
+    /// that recovered rather than an unkey).
+    pub fn noise_quiet(&mut self, syst: &mut SYST) -> bool {
+        self.read_reg(syst, 0x65) & 0x7F <= 45
+    }
+
     pub fn get_rssi(&mut self, syst: &mut SYST) -> u16 {
         (self.read_reg(syst, REG_RSSI) & 0x01FF) >> 1
     }

@@ -7,6 +7,7 @@ use super::side;
 use super::{App, ChVfoMode, MAX_CHANNEL_NUM, NO_CHANNELS_HOLD_TICKS};
 
 pub(super) fn push_watching_config(app: &mut App) {
+    super::scan::swap_floor(app, app.sides[app.watching].cfg.freq_hz);
     let s = &app.sides[app.watching];
     app.radio.set_frequency(s.cfg.freq_hz);
     app.radio.set_tx_frequency(s.cfg.tx_freq_hz);
@@ -126,6 +127,7 @@ pub(super) fn toggle_vfo_channel(app: &mut App, syst: &mut SYST) {
 
 pub(super) fn switch_side(app: &mut App, syst: &mut SYST) {
     app.master = 1 - app.master;
+    super::modes::swap_side_band(app);
     app.input.clear();
     app.ani_target_override = None;
     sync_watching_to_master(app, syst);

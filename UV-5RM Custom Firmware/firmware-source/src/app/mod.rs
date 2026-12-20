@@ -134,8 +134,11 @@ pub struct App<'a> {
     sides: [side::Side; 2],
     settings: flash_map::Settings,
     launcher_index: usize,
+    /// The active side's band; `other_mode` is the other side's. A/B swaps
+    /// them, so each side keeps its own band.
     chan_mode: u8,
-    /// Name and short name of the selected band, read once when it's chosen.
+    other_mode: u8,
+    /// Name and short name of the active side's band, read when it changes.
     band_label: [u8; modes::BAND_LABEL],
     mode_menu_index: usize,
     range_lo_hz: u32,
@@ -319,7 +322,9 @@ impl<'a> App<'a> {
             }
         }
 
-        let (chan_mode, range_lo_hz, range_hi_hz) = modes::restore(&settings, &mut storage);
+        // Side A is active at power-on.
+        let (chan_mode, other_mode, range_lo_hz, range_hi_hz) =
+            modes::restore(&settings, &mut storage);
         let band_label = modes::band_label(&mut storage, chan_mode).unwrap_or([0; modes::BAND_LABEL]);
 
         radio.set_frequency(sides[0].cfg.freq_hz);
@@ -340,6 +345,7 @@ impl<'a> App<'a> {
             settings,
             launcher_index: 0,
             chan_mode,
+            other_mode,
             band_label,
             mode_menu_index: 0,
             range_lo_hz,
@@ -1115,6 +1121,12 @@ impl<'a> App<'a> {
     }
     pub fn audio_open(&self) -> bool {
         self.radio.audio_is_open()
+    }
+    pub fn signal_busy(&self) -> bool {
+        self.radio.signal_busy()
+    }
+    pub fn rx_heard(&self) -> bool {
+        self.radio.rx_heard()
     }
     pub fn is_monitor(&self) -> bool {
         self.radio.is_monitor()

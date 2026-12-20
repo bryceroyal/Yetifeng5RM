@@ -58,6 +58,7 @@ pub mod app {
             }
         }
         pub fn rssi_open(&self) -> bool { false }
+        pub fn rx_heard(&self) -> bool { false }
         /// AUTO squelch: noise at -122 dBm, opening 8 dB above it.
         pub fn squelch_marks_dbm(&self) -> (i16, i16) { (-114, -122) }
         pub fn rx_blink_on(&self) -> bool { false }
