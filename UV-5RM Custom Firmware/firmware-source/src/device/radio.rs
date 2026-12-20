@@ -318,6 +318,8 @@ const AUTO_CLOSE_DB: u8 = 5;
 const AUTO_WINDOW: u8 = 40;
 /// Signal windows in a row (2 s each) before the floor moves up anyway.
 const AUTO_BUSY_WINDOWS: u8 = 30;
+/// Scan readings above the floor per 1 dB rise (one below lowers it 1 dB).
+const AUTO_SCAN_RISE: u8 = 8;
 
 pub struct Radio<'a> {
     pub(crate) fd6818: Fd6818<'a>,
@@ -348,6 +350,8 @@ pub struct Radio<'a> {
     auto_quiet: u8,
     auto_n: u8,
     auto_busy: u8,
+    /// Scan readings above the floor since it last rose (`auto_scan_sample`).
+    auto_rise: u8,
     auto_freq: u32,
     /// Floor to start from at the next tune (0 = level 3); the scan sets it.
     pub auto_seed: u8,
@@ -407,6 +411,7 @@ impl<'a> Radio<'a> {
             auto_quiet: 0,
             auto_n: 0,
             auto_busy: 0,
+            auto_rise: 0,
             auto_freq: 0,
             auto_seed: 0,
             last_rssi: 0,
@@ -627,10 +632,13 @@ impl<'a> Radio<'a> {
     }
 
     /// One quick reading from the scan, taken by `rssi_maybe_signal`. One
-    /// that wouldn't open the squelch moves the floor 1 dB towards it, so
-    /// over the passes the floor settles on the typical (median) noise, and a
-    /// steady carrier just under the open threshold is learned as noise
-    /// instead of holding every pass up.
+    /// that wouldn't open the squelch moves the floor towards it: down 1 dB
+    /// at once, but up 1 dB only after AUTO_SCAN_RISE readings above it.
+    /// Quick readings scatter upwards (band jumps, a strong carrier still
+    /// settling), and moving up as readily as down let the floor ratchet up
+    /// towards signal levels, so strong repeaters were skipped. A steady
+    /// carrier just under the open threshold is still learned as noise in
+    /// the end, instead of holding every pass up.
     pub fn auto_scan_sample(&mut self, syst: &mut SYST) {
         let r = self.last_rssi.min(200) as u8;
         if self.sql_level < SQL_AUTO || r as u16 >= self.fd6818.sq_th_in as u16 {
@@ -640,6 +648,11 @@ impl<'a> Radio<'a> {
         let new = if floor == 0 {
             r.max(1)
         } else if r > floor {
+            self.auto_rise += 1;
+            if self.auto_rise < AUTO_SCAN_RISE {
+                return;
+            }
+            self.auto_rise = 0;
             floor + 1
         } else if r < floor {
             floor - 1
@@ -653,7 +666,7 @@ impl<'a> Radio<'a> {
     /// The floor is the typical noise: the average of each 2 s window's
     /// readings below the close threshold. A window that is mostly above it
     /// is a signal and leaves the floor alone, unless that lasts a minute
-    /// (interference, not a call).
+    /// (interference, not a call) without the channel's receive tone.
     pub fn poll_auto_squelch(&mut self, syst: &mut SYST) {
         if self.sql_level < SQL_AUTO
             || self.rf_parked
@@ -683,6 +696,13 @@ impl<'a> Radio<'a> {
             // Tuned in during a call: wait for a quiet window, on level 3.
             return;
         } else {
+            // A call with the channel's own receive tone isn't interference,
+            // however long it lasts (a repeater's hang time keeps its carrier
+            // up through a whole conversation).
+            if self.audio_open && self.has_rx_tone() {
+                self.auto_busy = 0;
+                return;
+            }
             self.auto_busy = self.auto_busy.saturating_add(1);
             if self.auto_busy < AUTO_BUSY_WINDOWS {
                 return;
