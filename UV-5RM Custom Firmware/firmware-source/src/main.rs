@@ -441,7 +441,11 @@ fn main() -> ! {
 
     let mut cps_handshake = cps::HandshakeDetector::new();
 
-    let mut fast_tick: u32 = 0;
+    // The 10 ms tasks (and every third of them, the 30 ms ones) run on the
+    // clock, not on loop passes: their timers count calls, so they keep time
+    // however long the loop sleeps.
+    let mut block10_last = hal::uptime::now();
+    let mut block10_count: u8 = 0;
     let mut real_tick10_last = hal::uptime::now();
     let mut overlay_tick_last = real_tick10_last;
     loop {
@@ -476,13 +480,28 @@ fn main() -> ! {
 
         let running_app = matches!(app.mode(), app::Mode::External(_));
 
-        // Scanning: read the squelch and step on every pass, not every fifth.
-        if fast_tick % 5 != 0 && app.scan_fast() {
+        let since10 = hal::uptime::now().wrapping_sub(block10_last);
+        let due10 = since10 >= 100;
+        if due10 {
+            // On time: the next is due 10 ms after this one was. Over a
+            // pass late (a long redraw): start again from now.
+            block10_last = if since10 >= 200 {
+                hal::uptime::now()
+            } else {
+                block10_last.wrapping_add(100)
+            };
+            block10_count = if block10_count >= 2 { 0 } else { block10_count + 1 };
+        }
+        let due30 = due10 && block10_count == 0;
+
+        // Scanning: read the squelch and step on every pass, not only on the
+        // 10 ms ones.
+        if !due10 && app.scan_fast() {
             app.poll_squelch(&mut cp.SYST, 2);
             app.poll_scan(&mut cp.SYST);
         }
 
-        if fast_tick % 5 == 0 {
+        if due10 {
             let rx_active = app.rssi_open() || app.audio_open();
             if !app.is_transmitting()
                 && (!running_app || app::overlay::app_holds_rx())
@@ -548,7 +567,7 @@ fn main() -> ! {
             }
         }
 
-        if fast_tick % 15 == 0 {
+        if due30 {
             if !app.is_transmitting()
                 && !app.power_save_is_asleep()
                 && !running_app
@@ -570,7 +589,6 @@ fn main() -> ! {
             }
         }
 
-        fast_tick = fast_tick.wrapping_add(1);
         if app.scan_fast() {
             // Scanning: spend the pause checking the scan, so a hop happens
             // the moment it is due rather than up to 2 ms later.
@@ -578,6 +596,18 @@ fn main() -> ! {
             while app.scan_fast() && hal::uptime::now32().wrapping_sub(t0) < 20 {
                 app.poll_scan(&mut cp.SYST);
             }
+        } else if panel_asleep
+            && !running_app
+            && !app.is_transmitting()
+            && !app.rssi_open()
+            && !app.audio_open()
+        {
+            // Idle with the screen dark: sleep until the next 10 ms tasks
+            // instead of waking every 2 ms (5x fewer wake-ups). Keys, PTT
+            // and the serial cable answer within 10 ms; serial input is
+            // buffered by its interrupt meanwhile.
+            let left = 100u16.saturating_sub(hal::uptime::now().wrapping_sub(block10_last));
+            hal::delay::sleep_ms(&mut cp.SYST, ((left as u32 + 9) / 10).max(1));
         } else {
             hal::delay::sleep_ms(&mut cp.SYST, 2);
         }
