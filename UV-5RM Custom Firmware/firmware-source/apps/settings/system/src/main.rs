@@ -3,6 +3,8 @@
 
 pub const MY_SEG: u8 = 2;
 
+#[path = "../../../../src/settings_map.rs"]
+mod settings_map;
 #[path = "../../common.rs"]
 mod common;
 

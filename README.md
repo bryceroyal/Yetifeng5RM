@@ -31,7 +31,7 @@ internet or extra hardware.
 | **Battery and power** | The battery voltage reads once a second and holds steady; while transmitting it updates live, so you can see the sag under load. The processor sleeps between tasks, the screen's panel sleeps once the backlight is out, and `SAVE` ramps the receiver's naps up the longer it's quiet |
 | **RX timer** | While receiving, the top-left corner counts how long the signal has lasted, where the TX timer shows while you transmit |
 | **FM RADIO** | Themed, with a large 7-segment frequency and the same signal meter as the main screen and scans |
-| **Look and feel** | Skull start-up logo with snow falling over it, an old-CRT switch-off as the backlight times out, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)), a custom start-up tune and a lower key beep. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
+| **Look and feel** | Skull start-up logo with snow falling over it, an old-CRT switch-off as the backlight times out, colour themes you pick in `SETTINGS` (thirteen come with it, from Colorblind and Phosphor Amber to Decemberween and Halloween, and making your own is a text file; see [Themes](#themes)) and a lower key beep. The radio starts silently. `apps/colors.app` (COLORS) shows colour swatches for trying colours on the radio |
 
 Screenshots: see the `preview_*.png` files in `UV-5RM Custom Firmware`.
 
@@ -77,7 +77,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ebce2ad12d290792
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 ab9d1d6c6719f1fc
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -98,9 +98,6 @@ py source-changes\install_themes.py COM3
 **7. Set up bands.** Your radio keeps the channels it already had, but it has no bands until you
 write them from the PC. Until then, `Band` only offers `ALL` and `CUSTOM RANGE`. See
 [Programming channels](#programming-channels).
-
-Optional extras: `set_boot_tune.py` sets a Doom-style start-up riff, and `set_radio2_mario_tune.py`
-sets a Super Mario one but only runs on one specific radio, so copy and edit it for yours.
 
 ## Programming channels
 

@@ -43,19 +43,6 @@ const TAIL_HOLD_TICKS: u16 = 90;
 /// was enough and 0 popped; 30 ms leaves a margin.
 const AMP_OFF_TICKS: u16 = 300;
 
-/// OpenGD77-style boot-tune note table: standard 12-tone equal temperament,
-/// A2=110Hz, values in `hz_div_10`. Index 0 is `tone_index` 1 (A2), so a
-/// boot-tune pair looks up `BOOT_TUNE_HZ_DIV_10[tone_index - 1]`.
-pub const BOOT_TUNE_HZ_DIV_10: [u16; 45] = [
-    11, 12, 12, 13, 14, 15, 16, 16, 17, 19, 20, 21, 22, 23, 25, 26, 28, 29, 31,
-    33, 35, 37, 39, 42, 44, 47, 49, 52, 55, 59, 62, 66, 70, 74, 78, 83, 88, 93,
-    99, 105, 111, 117, 124, 132, 140,
-];
-
-/// One period unit in an OpenGD77-style boot-tune `(tone_index, duration)`
-/// pair.
-const BOOT_TUNE_PERIOD_MS: u32 = 30;
-
 /// `txOffTone`: what plays right after PTT release, before the tail
 /// elimination tone (if any) and the return to RX.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -615,15 +602,19 @@ impl<'a> Radio<'a> {
     }
 
     /// Where the squelch opens and AUTO's floor, in RSSI units (0 = none).
+    /// The floor is the one last learned: with dual watch in power save the
+    /// radio already holds the other side's frequency while it naps, and
+    /// the marker would blink off for every nap.
     pub fn squelch_marks(&self) -> (u8, u8) {
         let open = if self.sql_level == 0 { 0 } else { self.fd6818.sq_th_in };
-        (open, self.auto_floor())
+        (open, self.auto_learned().1)
     }
 
     /// The frequency AUTO last learned on and its floor there (0 = none),
     /// read before a retune so the floor can be kept for that frequency.
     pub fn auto_learned(&self) -> (u32, u8) {
-        (self.auto_freq, self.auto_floor())
+        let floor = if self.sql_level >= SQL_AUTO { self.auto_floor } else { 0 };
+        (self.auto_freq, floor)
     }
 
     /// AUTO's floor on this frequency (0 = not measured, or not AUTO).
@@ -797,71 +788,6 @@ impl<'a> Radio<'a> {
 
     fn play_roger_tone(&mut self, syst: &mut SYST, tones: &[(u8, u8)]) {
         self.play_tone_sequence(syst, tones, true, false);
-    }
-
-    /// Plays a boot-tune melody: `(tone_index, duration)` pairs,
-    /// `tone_index` 0 = rest (silence for `duration` periods), 1..=45
-    /// indexes `BOOT_TUNE_HZ_DIV_10`. A `(0, 0)` pair ends the tune early,
-    /// and so does any `tone_index` outside `0..=45`. Sidetone only (never
-    /// keys the transmitter) -- called once at boot, before the radio has
-    /// entered RX. See `bfk6-fw/src/device/radio.rs`'s copy of this function
-    /// for the full rationale (unchanged here).
-    pub fn play_boot_tune(
-        &mut self,
-        syst: &mut SYST,
-        tune: &[(u8, u8); 48],
-        mut should_abort: impl FnMut(&mut SYST) -> bool,
-    ) -> bool {
-        let mut speaker_connected = false;
-
-        for &(tone_index, duration) in tune {
-            if tone_index == 0 && duration == 0 {
-                break;
-            }
-            let hz_div_10 = if tone_index == 0 {
-                0 // rest
-            } else {
-                match BOOT_TUNE_HZ_DIV_10.get((tone_index - 1) as usize) {
-                    Some(&hz) => hz,
-                    None => break,
-                }
-            };
-            self.fd6818.tx_single_tone_on(syst, hz_div_10, false);
-            if !speaker_connected {
-                delay::ms(syst, TONE_SETTLE_MS);
-                self.set_speaker(true);
-                speaker_connected = true;
-            }
-
-            let mut remaining_ms = duration as u32 * BOOT_TUNE_PERIOD_MS;
-            while remaining_ms > 0 {
-                let slice = remaining_ms.min(BOOT_TUNE_PERIOD_MS);
-                delay::ms(syst, slice);
-                remaining_ms -= slice;
-                if should_abort(syst) {
-                    self.set_speaker(false);
-                    self.fd6818.tx_single_tone_off(syst, false);
-                    return true;
-                }
-            }
-        }
-        self.set_speaker(false);
-        self.fd6818.tx_single_tone_off(syst, false);
-
-        let state = if self.audio_open {
-            AfOutState::RxAudio
-        } else {
-            AfOutState::Mute
-        };
-        self.fd6818.set_af_out(
-            syst,
-            state,
-            self.cfg.wide_band,
-            self.cfg.modulation,
-        );
-        self.fd6818.set_scramble(syst, self.scramble_level);
-        self.set_speaker(self.audio_open);
-        false
     }
 
     fn play_mdc1200_tone(&mut self, syst: &mut SYST) {
