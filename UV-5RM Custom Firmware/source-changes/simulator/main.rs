@@ -2766,14 +2766,18 @@ fn test_font() {
     println!("text renderer");
     reset(146_520_000);
     let all: String = (32u8..127).map(|b| b as char).collect();
-    let fonts: [(&str, &MonoFont<'_>); 3] = [("5x8", &FONT_5X8), ("6x10", &FONT_6X10), ("9x18", &FONT_9X18)];
+    let fonts: [(&str, &MonoFont<'_>, &ui::font::Font); 3] = [
+        ("5x8", &FONT_5X8, &ui::font::FONT_5X8),
+        ("6x10", &FONT_6X10, &ui::font::FONT_6X10),
+        ("9x18", &FONT_9X18, &ui::font::FONT_9X18),
+    ];
     let (fg, bg) = (Rgb565::new(25, 27, 0), Rgb565::new(3, 9, 20));
     let backdrop = |s: &mut Sim| {
         for (i, p) in s.fb.iter_mut().enumerate() {
             *p = (i as u16).wrapping_mul(2654) ^ 0x5A5A;
         }
     };
-    for (name, f) in fonts {
+    for (name, f, ff) in fonts {
         let fh = f.character_size.height as i32;
         for opaque in [false, true] {
             let mut bad = 0;
@@ -2798,7 +2802,7 @@ fn test_font() {
                 Text::new(&text, Point::new(x, base), style).draw(sim()).ok();
                 let want = sim().fb.clone();
                 backdrop(sim());
-                ui::font::text(sim(), &text, x, base, f, fg, if opaque { Some(bg) } else { None });
+                ui::font::text(sim(), &text, x, base, ff, fg, if opaque { Some(bg) } else { None });
                 if sim().fb != want {
                     bad += 1;
                 }

@@ -1,4 +1,4 @@
-use embedded_graphics::mono_font::ascii::FONT_6X10;
+use super::font::FONT_6X10;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;

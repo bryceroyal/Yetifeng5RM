@@ -2,7 +2,7 @@ use super::standby::draw_frequency;
 use super::{clear_strip, TextBuf, SCREEN_H};
 use crate::app;
 use super::{put_0, put_dec, Sink};
-use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_9X18};
+use super::font::{FONT_6X10, FONT_9X18};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -49,7 +49,7 @@ impl Cache {
 /// between are skipped. Stopped on a signal, the meter is live again. Everything is drawn over in place, never blanked first.
 const REDRAW_TICKS: u32 = 2500;
 
-pub fn draw_scan<D>(lcd: &mut D, app: &app::App, cache: &mut Cache)
+pub(crate) fn draw_scan<D>(lcd: &mut D, app: &app::App, cache: &mut Cache)
 where
     D: DrawTarget<Color = Rgb565>,
 {
