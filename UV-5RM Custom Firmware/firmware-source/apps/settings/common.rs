@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use crate::settings_map as map;
 use bf5rh_abi::{Api, AppEvent, AppResult, ListRow};
 
 use crate::MY_SEG;
@@ -17,27 +18,18 @@ pub const SETTINGS_BYTES: usize = 168;
 pub const SIDE_CFG_BYTES: usize = 17;
 pub const VISIBLE_ROWS: usize = 8;
 
-pub const COORD_NOT_SET: i32 = i32::MAX;
 pub const RIT_STEP_HZ: i32 = 10;
 pub const BATTERY_CAL_REFERENCE_CV: u32 = 760;
 pub const STEP_LIST_DECI_HZ: [u32; 9] =
     [250, 500, 625, 1000, 1250, 2000, 2500, 5000, 10000];
 pub const RTONE_HZ_DIV_10: [u16; 4] = [100, 145, 175, 210];
 pub const CONTACT_COUNT: i32 = 20;
-/// Mic gain lives in settings byte 66, past the boot text the logo screen doesn't use.
-/// 0 is the default level, the same as 127; 1 to 128 are register values 0 to 127.
-#[cfg(feature = "g_radio")]
-const MIC_GAIN_AT: usize = 66 - 40;
-/// RX de-emphasis lives in settings byte 67: 1 is off, anything else is on
-/// (the default), so the old boot text can never turn it off.
-#[cfg(feature = "g_audio")]
-const DEEMPH_AT: usize = 67 - 40;
-/// BRIGHT (byte 69, 1..=8) and CONTRAST (byte 70, 1..=4, darkest to
-/// lightest); anything else reads as 8 and 4, the old look.
-#[cfg(feature = "g_disp")]
-const BRIGHT_AT: usize = 69 - 40;
-#[cfg(feature = "g_disp")]
-const CONTRAST_AT: usize = 70 - 40;
+// Settings this firmware added (positions in `settings_map`):
+// - MIC_GAIN: 0 is the default level, the same as 127; 1 to 128 are register
+//   values 0 to 127.
+// - DEEMPH: 1 is off, anything else is on (the default).
+// - BRIGHT 1..=8 and CONTRAST 1..=4, darkest to lightest; anything else
+//   reads as 8 and 4, the old look.
 pub const SUBAUDIO_MAX_INDEX: i32 = 259;
 
 // segments
@@ -201,7 +193,6 @@ impl<const N: usize> DigitInput<N> {
 pub struct Settings {
     sql_level: u8,
     tail_elimination: bool,
-    busy_lock: bool,
     tx_forbid: bool,
     key_auto_lock: u8,
     dual_standby: bool,
@@ -210,7 +201,6 @@ pub struct Settings {
     tot_level: u8,
     beeps_switch: bool,
     roger_tone: u8,
-    scramble_level: u8,
     rtone: u8,
     scan_mode: u8,
     rit_offset: i8,
@@ -228,21 +218,30 @@ pub struct Settings {
     band_short: u8,
     band_long: u8,
     band_lock: u8,
-    boot_display_mode: u8,
-    boot_sound_enabled: bool,
-    obs_lat: i32,
-    obs_lon: i32,
-    boot_text_and_tune: [u8; SETTINGS_BYTES - 40],
+    /// Bytes 40-167, at the positions in `settings_map` (`ext_at`).
+    ext: [u8; SETTINGS_BYTES - map::EXT],
 }
 
 impl Settings {
-    fn from_bytes(buf: &[u8; SETTINGS_BYTES]) -> Settings {
-        let mut boot_text_and_tune = [0u8; SETTINGS_BYTES - 40];
-        boot_text_and_tune.copy_from_slice(&buf[40..SETTINGS_BYTES]);
+    /// The byte at settings position `at` (from `EXT`).
+    fn ext_at(&self, at: usize) -> u8 {
+        self.ext[at - map::EXT]
+    }
+
+    fn ext_mut(&mut self, at: usize) -> &mut u8 {
+        &mut self.ext[at - map::EXT]
+    }
+
+    fn from_bytes(raw: &[u8; SETTINGS_BYTES]) -> Settings {
+        // A record the firmware hasn't rewritten yet still has the old boot
+        // text and tune in its free bytes; clear them as the firmware does.
+        let mut buf = *raw;
+        map::clear_free(&mut buf);
+        let mut ext = [0u8; SETTINGS_BYTES - map::EXT];
+        ext.copy_from_slice(&buf[map::EXT..]);
         Settings {
             sql_level: buf[0],
             tail_elimination: buf[1] != 0,
-            busy_lock: buf[2] != 0,
             tx_forbid: buf[3] != 0,
             key_auto_lock: buf[4],
             dual_standby: buf[5] != 0,
@@ -251,7 +250,6 @@ impl Settings {
             tot_level: buf[8],
             beeps_switch: buf[9] != 0,
             roger_tone: buf[10],
-            scramble_level: buf[11],
             rtone: buf[12],
             scan_mode: buf[13],
             rit_offset: buf[14] as i8,
@@ -269,11 +267,7 @@ impl Settings {
             band_short: buf[27],
             band_long: buf[28],
             band_lock: buf[29],
-            boot_display_mode: buf[30],
-            boot_sound_enabled: buf[31] != 0,
-            obs_lat: i32::from_le_bytes([buf[32], buf[33], buf[34], buf[35]]),
-            obs_lon: i32::from_le_bytes([buf[36], buf[37], buf[38], buf[39]]),
-            boot_text_and_tune,
+            ext,
         }
     }
 
@@ -281,7 +275,6 @@ impl Settings {
         let mut buf = [0u8; SETTINGS_BYTES];
         buf[0] = self.sql_level;
         buf[1] = self.tail_elimination as u8;
-        buf[2] = self.busy_lock as u8;
         buf[3] = self.tx_forbid as u8;
         buf[4] = self.key_auto_lock;
         buf[5] = self.dual_standby as u8;
@@ -290,7 +283,6 @@ impl Settings {
         buf[8] = self.tot_level;
         buf[9] = self.beeps_switch as u8;
         buf[10] = self.roger_tone;
-        buf[11] = self.scramble_level;
         buf[12] = self.rtone;
         buf[13] = self.scan_mode;
         buf[14] = self.rit_offset as u8;
@@ -308,11 +300,8 @@ impl Settings {
         buf[27] = self.band_short;
         buf[28] = self.band_long;
         buf[29] = self.band_lock;
-        buf[30] = self.boot_display_mode;
-        buf[31] = self.boot_sound_enabled as u8;
-        buf[32..36].copy_from_slice(&self.obs_lat.to_le_bytes());
-        buf[36..40].copy_from_slice(&self.obs_lon.to_le_bytes());
-        buf[40..SETTINGS_BYTES].copy_from_slice(&self.boot_text_and_tune);
+        buf[map::LAYOUT] = map::LAYOUT_MARK;
+        buf[map::EXT..].copy_from_slice(&self.ext);
         buf
     }
 }
@@ -440,12 +429,8 @@ pub enum SettingItem {
     Side2Long,
     BandShort,
     BandLong,
-    BootMode,
-    BootSnd,
     BattCal,
     FLock,
-    Lat,
-    Lon,
     Info,
     ChipId,
     Reset,
@@ -509,7 +494,7 @@ impl SettingsGroup {
             SettingsGroup::Ani => &[AniTx, AniCall, AniId],
             #[cfg(feature = "g_system")]
             SettingsGroup::System => &[
-                FLock, Lat, Lon, BattCal, BootMode, BootSnd, Info, ChipId,
+                FLock, BattCal, Info, ChipId,
                 Reset,
             ],
             #[allow(unreachable_patterns)]
@@ -614,15 +599,7 @@ impl SettingItem {
             #[cfg(feature = "g_system")]
             FLock => "FLOCK",
             #[cfg(feature = "g_system")]
-            Lat => "LAT",
-            #[cfg(feature = "g_system")]
-            Lon => "LON",
-            #[cfg(feature = "g_system")]
             BattCal => "BATCAL",
-            #[cfg(feature = "g_system")]
-            BootMode => "BOOTSCR",
-            #[cfg(feature = "g_system")]
-            BootSnd => "BOOTSND",
             #[cfg(feature = "g_system")]
             Info => "VER",
             #[cfg(feature = "g_system")]
@@ -642,8 +619,6 @@ impl SettingItem {
                 | SettingItem::BattCal
                 | SettingItem::AniId
                 | SettingItem::Pri
-                | SettingItem::Lat
-                | SettingItem::Lon
                 | SettingItem::Info
                 | SettingItem::ChipId
                 | SettingItem::Reset
@@ -729,10 +704,6 @@ pub struct ItemsState {
     side_cfg: SideCfg,
     offset_input: DigitInput<7>,
     battery_input: DigitInput<3>,
-    lat_input: DigitInput<6>,
-    lon_input: DigitInput<7>,
-    lat_neg: bool,
-    lon_neg: bool,
 }
 
 impl ItemsState {
@@ -747,10 +718,6 @@ impl ItemsState {
             side_cfg: read_side_cfg(api),
             offset_input: DigitInput::new(),
             battery_input: DigitInput::new(),
-            lat_input: DigitInput::new(),
-            lon_input: DigitInput::new(),
-            lat_neg: false,
-            lon_neg: false,
         }
     }
 
@@ -908,11 +875,6 @@ fn dispatch_items(api: &Api, kind: u8, id: u8, mut st: ItemsState) -> Phase {
         dispatch_code_input(api, kind, id, &mut st, store_priority);
         return Phase::Items(st);
     }
-    #[cfg(feature = "g_system")]
-    if st.editing && matches!(item, SettingItem::Lat | SettingItem::Lon) {
-        dispatch_coord_input(api, kind, id, item == SettingItem::Lat, &mut st);
-        return Phase::Items(st);
-    }
 
     if let Some(phase) = dispatch_items_scalar(api, kind, id, item, &mut st) {
         return phase;
@@ -960,18 +922,6 @@ fn dispatch_items_scalar(
                     SettingItem::AniId => st.battery_input.clear(),
                     #[cfg(feature = "g_radio")]
                     SettingItem::Pri => st.battery_input.clear(),
-                    #[cfg(feature = "g_system")]
-                    SettingItem::Lat => {
-                        st.lat_input.clear();
-                        let v = st.settings.obs_lat;
-                        st.lat_neg = v != COORD_NOT_SET && v < 0;
-                    }
-                    #[cfg(feature = "g_system")]
-                    SettingItem::Lon => {
-                        st.lon_input.clear();
-                        let v = st.settings.obs_lon;
-                        st.lon_neg = v != COORD_NOT_SET && v < 0;
-                    }
                     _ => st.snapshot = current_value(api, st, item),
                 }
                 st.editing = true;
@@ -1122,46 +1072,48 @@ fn commit_offset_input(api: &Api, st: &mut ItemsState) {
     st.editing = false;
 }
 
-/// This radio's ANI ID: settings bytes 40-43 (the unread first line of boot
-/// text) hold a marker and three digits; the firmware reads them back.
+/// This radio's ANI ID: a marker and three digits at `settings_map::ANI_ID`;
+/// the firmware reads them back.
 #[cfg(feature = "g_ani")]
 const ANI_ID_MAGIC: u8 = b'#';
 
 #[cfg(feature = "g_ani")]
 fn ani_id(s: &Settings) -> Option<[u8; 3]> {
-    let b = &s.boot_text_and_tune;
+    let b = &s.ext[map::ANI_ID - map::EXT..];
     (b[0] == ANI_ID_MAGIC && b[1..4].iter().all(|&d| d <= 9)).then(|| [b[1], b[2], b[3]])
 }
 
 #[cfg(feature = "g_ani")]
-fn store_ani_id(b: &mut [u8], v: u32) {
+fn store_ani_id(ext: &mut [u8], v: u32) {
+    let b = &mut ext[map::ANI_ID - map::EXT..];
     b[0] = ANI_ID_MAGIC;
     b[1] = (v / 100) as u8;
     b[2] = (v / 10 % 10) as u8;
     b[3] = (v % 10) as u8;
 }
 
-/// The priority channel: settings bytes 44-46 (more unread boot text) hold
-/// a marker and the channel number from 0; 000 typed turns it off.
+/// The priority channel: a marker and the channel number from 0 at
+/// `settings_map::PRIORITY`; 000 typed turns it off.
 #[cfg(feature = "g_radio")]
 const PRIORITY_MAGIC: u8 = b'P';
 
 #[cfg(feature = "g_radio")]
 fn priority(s: &Settings) -> Option<u32> {
-    let b = &s.boot_text_and_tune;
-    let n = u16::from_le_bytes([b[5], b[6]]) as u32;
-    (b[4] == PRIORITY_MAGIC && n < 999).then_some(n + 1)
+    let b = &s.ext[map::PRIORITY - map::EXT..];
+    let n = u16::from_le_bytes([b[1], b[2]]) as u32;
+    (b[0] == PRIORITY_MAGIC && n < 999).then_some(n + 1)
 }
 
 #[cfg(feature = "g_radio")]
-fn store_priority(b: &mut [u8], v: u32) {
-    b[4] = if v == 0 { 0 } else { PRIORITY_MAGIC };
-    b[5..7].copy_from_slice(&(v.saturating_sub(1) as u16).to_le_bytes());
+fn store_priority(ext: &mut [u8], v: u32) {
+    let b = &mut ext[map::PRIORITY - map::EXT..];
+    b[0] = if v == 0 { 0 } else { PRIORITY_MAGIC };
+    b[1..3].copy_from_slice(&(v.saturating_sub(1) as u16).to_le_bytes());
 }
 
 /// A 3-digit code typed in (the ANI ID, the priority channel): digits go in
 /// one at a time and the third saves, through `store`, into the settings'
-/// bytes from 40. EXIT deletes a digit, and on an empty entry leaves the
+/// bytes from `settings_map::EXT`. EXIT deletes a digit, and on an empty entry leaves the
 /// value unchanged.
 #[cfg(any(feature = "g_ani", feature = "g_radio"))]
 fn dispatch_code_input(api: &Api, kind: u8, id: u8, st: &mut ItemsState, store: fn(&mut [u8], u32)) {
@@ -1171,7 +1123,7 @@ fn dispatch_code_input(api: &Api, kind: u8, id: u8, st: &mut ItemsState, store: 
     if let Some(digit) = digit_value(id) {
         st.battery_input.push(digit);
         if st.battery_input.is_full() {
-            store(&mut st.settings.boot_text_and_tune, st.battery_input.value());
+            store(&mut st.settings.ext, st.battery_input.value());
             commit_settings(api, &st.settings);
             st.battery_input.clear();
             st.editing = false;
@@ -1226,83 +1178,6 @@ fn commit_battery_input(api: &Api, st: &mut ItemsState) {
     st.editing = false;
 }
 
-#[cfg(feature = "g_system")]
-fn dispatch_coord_input(
-    api: &Api,
-    kind: u8,
-    id: u8,
-    is_lat: bool,
-    st: &mut ItemsState,
-) {
-    if kind != KIND_SINGLE {
-        return;
-    }
-    if let Some(digit) = digit_value(id) {
-        if is_lat {
-            st.lat_input.push(digit);
-        } else {
-            st.lon_input.push(digit);
-        }
-        return;
-    }
-    let empty = if is_lat {
-        st.lat_input.is_empty()
-    } else {
-        st.lon_input.is_empty()
-    };
-    match id {
-        KEY_ASTERISK => {
-            if is_lat {
-                st.lat_neg = !st.lat_neg;
-            } else {
-                st.lon_neg = !st.lon_neg;
-            }
-        }
-        KEY_MENU => commit_coord_input(api, is_lat, st),
-        KEY_EXIT if empty => st.editing = false,
-        KEY_EXIT => {
-            if is_lat {
-                st.lat_input.backspace();
-            } else {
-                st.lon_input.backspace();
-            }
-        }
-        _ => {}
-    }
-}
-
-#[cfg(feature = "g_system")]
-fn commit_coord_input(api: &Api, is_lat: bool, st: &mut ItemsState) {
-    let (typed, degrees, limit, neg, item) = if is_lat {
-        (
-            !st.lat_input.is_empty(),
-            st.lat_input.value(),
-            90_00000,
-            st.lat_neg,
-            SettingItem::Lat,
-        )
-    } else {
-        (
-            !st.lon_input.is_empty(),
-            st.lon_input.value(),
-            180_00000,
-            st.lon_neg,
-            SettingItem::Lon,
-        )
-    };
-    if typed {
-        let mag = (degrees as i32).saturating_mul(10).min(limit);
-        apply(api, st, item, if neg { -mag } else { mag });
-        commit_settings(api, &st.settings);
-    }
-    if is_lat {
-        st.lat_input.clear();
-    } else {
-        st.lon_input.clear();
-    }
-    st.editing = false;
-}
-
 // value logic
 
 fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
@@ -1313,7 +1188,7 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         Sql => st.settings.sql_level as i32,
         #[cfg(feature = "g_radio")]
         Mic => {
-            let v = st.settings.boot_text_and_tune[MIC_GAIN_AT];
+            let v = st.settings.ext_at(map::MIC_GAIN);
             if v <= 128 {
                 v as i32
             } else {
@@ -1370,7 +1245,7 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         #[cfg(feature = "g_audio")]
         Tail => st.settings.tail_elimination as i32,
         #[cfg(feature = "g_audio")]
-        Deemph => (st.settings.boot_text_and_tune[DEEMPH_AT] != 1) as i32,
+        Deemph => (st.settings.ext_at(map::DEEMPH) != 1) as i32,
         #[cfg(feature = "g_audio")]
         Rptrl => st.settings.rptrl as i32,
 
@@ -1379,12 +1254,12 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time as i32,
         #[cfg(feature = "g_disp")]
-        Bright => match st.settings.boot_text_and_tune[BRIGHT_AT] {
+        Bright => match st.settings.ext_at(map::BRIGHT) {
             v @ 1..=8 => v as i32,
             _ => 8,
         },
         #[cfg(feature = "g_disp")]
-        Contrast => match st.settings.boot_text_and_tune[CONTRAST_AT] {
+        Contrast => match st.settings.ext_at(map::CONTRAST) {
             v @ 1..=4 => v as i32,
             _ => 4,
         },
@@ -1410,17 +1285,9 @@ fn current_value(api: &Api, st: &ItemsState, item: SettingItem) -> i32 {
         AniCall => st.side_cfg.ani_target as i32,
 
         #[cfg(feature = "g_system")]
-        BootMode => st.settings.boot_display_mode as i32,
-        #[cfg(feature = "g_system")]
-        BootSnd => st.settings.boot_sound_enabled as i32,
-        #[cfg(feature = "g_system")]
         BattCal => st.settings.battery_cal_raw as i32,
         #[cfg(feature = "g_system")]
         FLock => st.settings.band_lock as i32,
-        #[cfg(feature = "g_system")]
-        Lat => st.settings.obs_lat,
-        #[cfg(feature = "g_system")]
-        Lon => st.settings.obs_lon,
         #[cfg(feature = "g_system")]
         Info => st.info_page as i32,
 
@@ -1506,16 +1373,6 @@ fn adjust(api: &Api, st: &mut ItemsState, item: SettingItem, up: bool) {
         AniCall => clamp_step(cur, up, -1, CONTACT_COUNT - 1),
 
         #[cfg(feature = "g_system")]
-        BootMode => clamp_step(cur, up, 0, 2),
-        #[cfg(feature = "g_system")]
-        BootSnd => {
-            if st.settings.boot_display_mode == 0 {
-                cur
-            } else {
-                1 - cur
-            }
-        }
-        #[cfg(feature = "g_system")]
         FLock => clamp_step(cur, up, 0, 9),
 
         #[allow(unreachable_patterns)]
@@ -1539,7 +1396,7 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         #[cfg(feature = "g_radio")]
         Sql => st.settings.sql_level = v as u8,
         #[cfg(feature = "g_radio")]
-        Mic => st.settings.boot_text_and_tune[MIC_GAIN_AT] = v as u8,
+        Mic => *st.settings.ext_mut(map::MIC_GAIN) = v as u8,
         #[cfg(feature = "g_radio")]
         Step => st.side_cfg.freq_step = v as u8,
         #[cfg(feature = "g_radio")]
@@ -1590,7 +1447,7 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         #[cfg(feature = "g_audio")]
         Tail => st.settings.tail_elimination = v != 0,
         #[cfg(feature = "g_audio")]
-        Deemph => st.settings.boot_text_and_tune[DEEMPH_AT] = if v != 0 { 0 } else { 1 },
+        Deemph => *st.settings.ext_mut(map::DEEMPH) = if v != 0 { 0 } else { 1 },
         #[cfg(feature = "g_audio")]
         Rptrl => st.settings.rptrl = v as u8,
 
@@ -1599,9 +1456,9 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         #[cfg(feature = "g_disp")]
         Abr => st.settings.backlight_time = v as u8,
         #[cfg(feature = "g_disp")]
-        Bright => st.settings.boot_text_and_tune[BRIGHT_AT] = v as u8,
+        Bright => *st.settings.ext_mut(map::BRIGHT) = v as u8,
         #[cfg(feature = "g_disp")]
-        Contrast => st.settings.boot_text_and_tune[CONTRAST_AT] = v as u8,
+        Contrast => *st.settings.ext_mut(map::CONTRAST) = v as u8,
         #[cfg(feature = "g_disp")]
         Theme => theme_select(api, v as u8),
 
@@ -1624,20 +1481,7 @@ fn apply(api: &Api, st: &mut ItemsState, item: SettingItem, v: i32) {
         AniCall => st.side_cfg.ani_target = v as i16,
 
         #[cfg(feature = "g_system")]
-        BootMode => {
-            st.settings.boot_display_mode = v as u8;
-            if v == 0 {
-                st.settings.boot_sound_enabled = false;
-            }
-        }
-        #[cfg(feature = "g_system")]
-        BootSnd => st.settings.boot_sound_enabled = v != 0,
-        #[cfg(feature = "g_system")]
         BattCal => st.settings.battery_cal_raw = v as u16,
-        #[cfg(feature = "g_system")]
-        Lat => st.settings.obs_lat = v,
-        #[cfg(feature = "g_system")]
-        Lon => st.settings.obs_lon = v,
         #[cfg(feature = "g_system")]
         FLock => st.settings.band_lock = v as u8,
 
@@ -1749,22 +1593,6 @@ fn value_text_for(
         if matches!(item, AniId | Pri) {
             return st.battery_input.write_display_into(3, out);
         }
-        #[cfg(feature = "g_system")]
-        if matches!(item, Lat | Lon) {
-            let is_lat = item == Lat;
-            let (n, neg) = if is_lat {
-                (st.lat_input.write_display_into(2, out), st.lat_neg)
-            } else {
-                (st.lon_input.write_display_into(3, out), st.lon_neg)
-            };
-            out[n] = match (is_lat, neg) {
-                (true, false) => b'N',
-                (true, true) => b'S',
-                (false, false) => b'E',
-                (false, true) => b'W',
-            };
-            return n + 1;
-        }
     }
 
     match item {
@@ -1815,17 +1643,6 @@ fn value_text_for(
                 0
             }
         }
-        #[cfg(feature = "g_system")]
-        BootSnd => on_off(out, current_value(api, st, item)),
-        #[cfg(feature = "g_system")]
-        BootMode => write_str(
-            out,
-            match current_value(api, st, item) {
-                1 => "MSG",
-                2 => "LOGO",
-                _ => "NONE",
-            },
-        ),
         #[cfg(feature = "g_radio")]
         Pri => match priority(&st.settings) {
             Some(n) => {
@@ -1855,26 +1672,6 @@ fn value_text_for(
             w.byte(b'.');
             w.u32(cv % 100, 2);
             w.str("V");
-            w.len
-        }
-        #[cfg(feature = "g_system")]
-        Lat | Lon => {
-            let is_lat = item == Lat;
-            let v = current_value(api, st, item);
-            if v == COORD_NOT_SET {
-                return write_str(out, "----");
-            }
-            let av = v.unsigned_abs();
-            let mut w = Out::new(out);
-            w.u32(av / 100_000, 1);
-            w.byte(b'.');
-            w.u32((av % 100_000) / 10, 4);
-            w.byte(match (is_lat, v < 0) {
-                (true, false) => b'N',
-                (true, true) => b'S',
-                (false, false) => b'E',
-                (false, true) => b'W',
-            });
             w.len
         }
         #[cfg(feature = "g_system")]

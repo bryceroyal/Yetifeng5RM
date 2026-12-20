@@ -887,8 +887,8 @@ extern "C" fn api_settings_get(id: u16) -> u32 {
         2 => s.vox_switch as u32,
         3 => s.vox_level as u32,
         4 => s.beeps_switch as u32,
-        5 => s.obs_lat as u32,
-        6 => s.obs_lon as u32,
+        // The SATELLITE app's location, no longer stored.
+        5 | 6 => crate::flash_map::COORD_NOT_SET as u32,
         7 => app.chip_id() as u32,
         8 => {
             let side = &app.sides[app.master_index()];

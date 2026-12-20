@@ -7,6 +7,7 @@ use crate::device::keypad::{KeyEvent, KeyEventKind, KeyId};
 use crate::device::radio::{FreqRanges, SubAudio};
 use crate::device::storage::Storage;
 use crate::flash_map::{addr, Settings};
+use crate::settings_map as map;
 use cortex_m::peripheral::SYST;
 
 /// Bands are made on the PC page. Band `i` (0-15) is a 32-byte record in
@@ -78,10 +79,10 @@ pub(crate) fn label_str(bytes: &[u8]) -> &str {
 
 const DEFAULT_RANGE_HZ: (u32, u32) = (144_000_000, 148_000_000);
 
-/// `boot_text_line2` isn't shown in logo boot mode, so it carries the mode
-/// and range across power cycles without changing the settings record size
-/// that the settings app and CPS tools depend on: byte 1 is side A's band,
-/// byte 15 side B's ('N' records; 'M' ones from before had one band).
+/// The bands and custom range are kept in the settings record from
+/// `settings_map::BANDS`: a marker, side A's band, the range low and high,
+/// and side B's band at `BAND_B` ('N' records; 'M' ones from before had one
+/// band).
 const STORE_MAGIC: u8 = b'N';
 const STORE_MAGIC_ONE_BAND: u8 = b'M';
 
@@ -96,12 +97,16 @@ fn valid_mode(storage: &mut Storage, m: u8) -> u8 {
 
 /// Side A's band, side B's band, and the custom range.
 pub(super) fn restore(settings: &Settings, storage: &mut Storage) -> (u8, u8, u32, u32) {
-    let b = &settings.boot_text_line2;
+    let b = settings.ext_at(map::BANDS, 10);
     if b[0] != STORE_MAGIC && b[0] != STORE_MAGIC_ONE_BAND {
         return (0, 0, DEFAULT_RANGE_HZ.0, DEFAULT_RANGE_HZ.1);
     }
     let a = valid_mode(storage, b[1]);
-    let other = if b[0] == STORE_MAGIC { valid_mode(storage, b[15]) } else { a };
+    let other = if b[0] == STORE_MAGIC {
+        valid_mode(storage, settings.ext_at(map::BAND_B, 1)[0])
+    } else {
+        a
+    };
     let lo = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
     let hi = u32::from_le_bytes([b[6], b[7], b[8], b[9]]);
     if range_valid(lo, hi) {
@@ -123,10 +128,10 @@ fn persist(app: &mut App) {
     } else {
         (app.other_mode, app.chan_mode)
     };
-    let b = &mut app.settings.boot_text_line2;
+    app.settings.ext_mut(map::BAND_B, 1)[0] = b_side;
+    let b = app.settings.ext_mut(map::BANDS, 10);
     b[0] = STORE_MAGIC;
     b[1] = a;
-    b[15] = b_side;
     b[2..6].copy_from_slice(&app.range_lo_hz.to_le_bytes());
     b[6..10].copy_from_slice(&app.range_hi_hz.to_le_bytes());
     app.save_settings();

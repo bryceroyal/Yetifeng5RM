@@ -10,6 +10,7 @@ mod cps;
 mod device;
 mod drivers;
 mod flash_map;
+mod settings_map;
 mod hal;
 mod ui;
 
@@ -379,26 +380,13 @@ fn main() -> ! {
     // Logo boot: the logo, with snow falling over it through the hold below.
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;
     let mut seed = hal::uptime::now32() | 1;
-    let boot_mode = app.settings().boot_display_mode;
     // The hold is timed on the clock from here, logo drawing included:
     // each snow frame's flash reads and redraws take longer than its delay.
     let boot_start = hal::uptime::now32();
     backlight.on();
-    match boot_mode {
-        1 | 2 => draw_boot_logo(&mut display, &mut app, 0, BANDS),
-        // 0 = None: screen is already cleared black from just after
-        // `display.init()`, nothing more to draw.
-        _ => {}
-    }
+    draw_boot_logo(&mut display, &mut app, 0, BANDS);
 
-    if boot_mode != 0 {
-        if app.settings().boot_sound_enabled {
-            let tune = app.settings().boot_tune;
-            app.radio_mut().play_boot_tune(&mut cp.SYST, &tune, |_| {
-                board::read_power_key(&dp.gpiob)
-            });
-        }
-
+    {
         let mut flakes = [ui::boot::Flake::spawn(&mut seed, true); ui::boot::FLAKES];
         for f in flakes.iter_mut() {
             *f = ui::boot::Flake::spawn(&mut seed, true);

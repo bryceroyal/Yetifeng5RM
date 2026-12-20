@@ -23,6 +23,7 @@ use crate::device::radio::{
 };
 use crate::device::storage::Storage;
 use crate::flash_map::{self, addr};
+use crate::settings_map as map;
 use cortex_m::peripheral::SYST;
 
 pub const FIRMWARE_VERSION: &str = env!("GIT_VERSION");
@@ -413,15 +414,15 @@ impl<'a> App<'a> {
         self.radio.set_tail_elimination(s.tail_elimination);
         self.radio.set_rptrl(s.rptrl);
         self.radio.set_beeps_enabled(s.beeps_switch);
-        self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
+        self.radio.set_mic_gain_setting(s.ext_at(map::MIC_GAIN, 1)[0]);
         self.radio.set_ani_id(flash_map::ani_id(&s));
-        // Settings byte 67: 1 turns RX de-emphasis off; anything else leaves it on.
-        self.radio.set_rx_deemph(s.boot_text_line2[11] != 1);
-        // Byte 69: BRIGHT 1..=8 (else full). Byte 70: CONTRAST 1..=4, darkest
+        // 1 turns RX de-emphasis off; anything else leaves it on.
+        self.radio.set_rx_deemph(s.ext_at(map::DEEMPH, 1)[0] != 1);
+        // BRIGHT 1..=8 (else full). CONTRAST 1..=4, darkest
         // to lightest: the panel's gamma curves 1, 2, 3, then 0 (its default,
         // also used for any other value). Sent from the main loop.
-        crate::board::set_lcd_brightness(s.boot_text_line2[13]);
-        let c = s.boot_text_line2[14];
+        crate::board::set_lcd_brightness(s.ext_at(map::BRIGHT, 1)[0]);
+        let c = s.ext_at(map::CONTRAST, 1)[0];
         let curve = if (1..=3).contains(&c) { c } else { 0 };
         unsafe { crate::drivers::st7735::GAMMA_REQ = curve + 1 };
         self.radio.set_roger_tone(RogerTone::from_u8(s.roger_tone));
@@ -1090,9 +1091,6 @@ impl<'a> App<'a> {
     }
     pub fn storage_mut(&mut self) -> &mut Storage<'a> {
         &mut self.storage
-    }
-    pub fn settings(&self) -> &flash_map::Settings {
-        &self.settings
     }
     pub fn fm_radio_mut(&mut self) -> &mut FmRadio<'a> {
         &mut self.fm_radio

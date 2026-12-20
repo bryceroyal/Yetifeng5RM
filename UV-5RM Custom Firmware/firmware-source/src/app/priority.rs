@@ -8,7 +8,7 @@
 
 use cortex_m::peripheral::SYST;
 
-use super::{scan, side, App, ChVfoMode, Mode};
+use super::{side, App, ChVfoMode, Mode};
 use crate::hal::delay;
 
 /// 10 ms ticks between looks, and of quiet before going back. A look
