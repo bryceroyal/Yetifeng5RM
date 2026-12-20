@@ -510,7 +510,7 @@ impl SettingItem {
             #[cfg(feature = "g_radio")]
             Sql => "SQL",
             #[cfg(feature = "g_radio")]
-            Pri => "PRI",
+            Pri => "WATCH PRIORITY",
             #[cfg(feature = "g_radio")]
             Mic => "MIC GAIN",
             #[cfg(feature = "g_radio")]

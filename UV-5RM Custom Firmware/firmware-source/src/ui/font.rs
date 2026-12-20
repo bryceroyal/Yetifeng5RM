@@ -58,19 +58,10 @@ pub fn lit(font: &Font, g: i32, dx: i32, dy: i32) -> bool {
 /// middle).
 const SEG7: [u8; 10] = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
 
-/// Whether unlit segments show faintly behind the lit ones, as on a real LCD.
-pub static mut SEG7_GHOST: bool = true;
-
 /// Width of `s` in 7-segment digits at `scale` (2: the 9x18 font's size,
 /// 4: double that). A digit is 4x8 scale units plus a gap; "." is narrow.
 pub fn seg7_width(s: &str, scale: i32) -> i32 {
     s.chars().map(|c| if c == '.' { 2 * scale } else { 4 * scale + (scale / 2).max(1) }).sum()
-}
-
-/// An eighth of the way from `bg` to `fg`: the unlit segments.
-fn ghost(fg: Rgb565, bg: Rgb565) -> Rgb565 {
-    let m = |b: u8, f: u8| ((b as u16 * 7 + f as u16) / 8) as u8;
-    Rgb565::new(m(bg.r(), fg.r()), m(bg.g(), fg.g()), m(bg.b(), fg.b()))
 }
 
 /// Draws `s` (digits, "-", "." and spaces) as 7-segment digits, top-left at
@@ -93,7 +84,6 @@ where
         (true, 0, top_c, mid_c),
         (false, mid, l, r),
     ];
-    let dim = if unsafe { SEG7_GHOST } { Some(ghost(fg, bg)) } else { None };
     let mut rect = |rx: i32, ry: i32, rw: i32, rh: i32, c: Rgb565| {
         lcd.fill_solid(&Rectangle::new(Point::new(rx, ry), Size::new(rw as u32, rh as u32)), c).ok();
     };
@@ -110,8 +100,12 @@ where
                 _ => 0,
             };
             for (i, &(vert, edge, from, to)) in segs.iter().enumerate() {
-                let on = mask & (1 << i) != 0;
-                let Some(col) = (if on { Some(fg) } else { dim }) else { continue };
+                // Only lit segments: unlit ones stay the background (faint
+                // "ghost" segments were distracting on this screen).
+                if mask & (1 << i) == 0 {
+                    continue;
+                }
+                let col = fg;
                 // Line k across the segment's thickness: shorter towards both
                 // faces, leaving a 1-pixel gap at each end.
                 for k in 0..t {

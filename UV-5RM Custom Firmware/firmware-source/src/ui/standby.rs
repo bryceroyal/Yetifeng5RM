@@ -63,7 +63,8 @@ const LABEL_X: i32 = MARGIN + 22;
 pub(super) struct Snapshot {
     is_transmitting: bool,
     power_save: bool,
-    dual_standby: bool,
+    /// Bit 0 dual watch, bit 1 Watch Priority.
+    watch: u8,
     vox: bool,
     key_locked: bool,
     master_index: usize,
@@ -146,11 +147,11 @@ impl Snapshot {
         self.tx_prohibited || self.no_channels_notice
     }
 
-    fn flags(&self) -> (bool, bool, bool, bool, bool) {
+    fn flags(&self) -> (bool, bool, u8, bool, bool) {
         (
             self.is_transmitting,
             self.power_save,
-            self.dual_standby,
+            self.watch,
             self.vox,
             self.key_locked,
         )
@@ -184,7 +185,7 @@ impl Snapshot {
         Snapshot {
             is_transmitting,
             power_save: app.power_save_active(),
-            dual_standby: app.dual_standby_enabled(),
+            watch: app.dual_standby_enabled() as u8 | (app.watch_priority_on() as u8) << 1,
             vox: app.vox_enabled(),
             key_locked: app.is_key_locked(),
             master_index,
@@ -449,14 +450,21 @@ where
         render_timer(lcd, secs, if tx { ALERT() } else { ACCENT() });
         x += 5 * SMALL_W + 5;
     } else {
-        for (on, label, color) in [
-            (app.power_save_active(), "PS", DIM()),
-            (app.dual_standby_enabled(), "DWR", ACCENT()),
-        ] {
-            if on {
-                text(lcd, label, &FONT_5X8, x, baseline, color);
-                x += (label.len() as i32 + 1) * TINY_W;
-            }
+        if app.power_save_active() {
+            text(lcd, "PS", &FONT_5X8, x, baseline, DIM());
+            x += 3 * TINY_W;
+        }
+        // Dual watch "DW" and Watch Priority "WP" share their W: "DW", " WP"
+        // or "DWP", with the W always in the same place.
+        let (dw, wp) = (app.dual_standby_enabled(), app.watch_priority_on());
+        if dw || wp {
+            let label = match (dw, wp) {
+                (true, true) => "DWP",
+                (true, false) => "DW",
+                _ => " WP",
+            };
+            text(lcd, label, &FONT_5X8, x, baseline, ACCENT());
+            x += 4 * TINY_W;
         }
     }
     if app.vox_enabled() {
