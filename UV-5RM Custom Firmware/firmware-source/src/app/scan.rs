@@ -24,6 +24,14 @@ const SCAN_CONFIRM_MS: u32 = 15;
 /// before it gets the full dwell: a band switch can leave the first
 /// reading unsettled.
 const RECHECK_MS: u32 = 10;
+/// The noise reading needs time after a retune: an overnight log had
+/// carriers reading as carriers at 15 ms only 45-86% of the time, 20 ms
+/// 62-97%, 30 ms 73-97%. Judge it no sooner than this, and give a reading
+/// that's not clearly noise one more look RECHECK_MS later.
+const NOISE_MS: u32 = 20;
+/// How long after a hop a carrier on a tone channel may hold the scan while
+/// its tone decodes (CTCSS measured at 0-200 ms after the squelch opened).
+const TONE_HOLD_MS: u32 = 600;
 /// Uptime ticks (100 us) per ms.
 const T_MS: u32 = 10;
 
@@ -45,6 +53,12 @@ pub(super) struct ScanState {
     wait_until: u32,
     checks: u8,
     open_at: Option<u32>,
+    /// Noise readings taken in the carrier window (0-2), and whether one of
+    /// them read as a carrier. Only 12-30 ms after a retune does the noise
+    /// reading tell a weak carrier from noise: by 50 ms W1RKZ at -73 dBm
+    /// reads like noise, so later decisions use this instead.
+    judged: u8,
+    carrier: bool,
     /// Hops counted for the speed readout, and the last rate in tenths
     /// of a channel per second.
     hops: u16,
@@ -70,6 +84,8 @@ impl ScanState {
             wait_until: 0,
             checks: 0,
             open_at: None,
+            judged: 0,
+            carrier: false,
             hops: 0,
             rate_at: 0,
             rate10: 0,
@@ -134,16 +150,22 @@ pub(super) fn enter(app: &mut App, syst: &mut SYST) {
     app.sync_watching_to_master(syst);
 }
 
-/// AUTO squelch floors learned while scanning, until power-off: one per
-/// 12.5 kHz of frequency (VHF and UHF each wrapping every 1.6 MHz; channels
-/// on the same frequency share one), and one per frequency range as the starting point
-/// for a frequency not yet read. 0 = not measured. Kept outside the app
-/// area so it can't move it.
+/// AUTO squelch floors learned until power-off: one per memory channel
+/// (index = channel number - 1), then one per frequency range (VHF, 200-300,
+/// 300-400, UHF) that seeds a channel not yet measured and is used for the
+/// VFO. 0 = not measured. Kept outside the app area so it can't move it.
+const RANGE_BASE: usize = MAX_CHANNEL_NUM as usize;
 #[link_section = ".theme.floors"]
-static mut FLOORS: [u8; 256 + 4] = [0; 256 + 4];
+static mut FLOORS: [u8; RANGE_BASE + 4] = [0; RANGE_BASE + 4];
+/// Which channel AUTO is currently learning for (0 = the VFO).
+#[link_section = ".theme.floors"]
+static mut FLOOR_CH: u16 = 0;
 
 pub(super) fn clear_floors() {
-    unsafe { (*core::ptr::addr_of_mut!(FLOORS)).fill(0) }
+    unsafe {
+        (*core::ptr::addr_of_mut!(FLOORS)).fill(0);
+        *core::ptr::addr_of_mut!(FLOOR_CH) = 0;
+    }
 }
 
 /// Every 2 s a channel scan's next hop goes to the priority channel instead;
@@ -151,30 +173,34 @@ pub(super) fn clear_floors() {
 const PRIORITY_MS: u32 = 2000;
 
 /// On every retune (scan hops, dual watch, priority looks, power-save
-/// wakes on the other side): keeps AUTO's learned floor for the frequency
-/// being left, and seeds AUTO for `hz` with its 12.5 kHz bin's floor, else
-/// its range's.
+/// wakes on the other side): keeps AUTO's learned floor for the channel (or
+/// VFO frequency range) being left, and seeds AUTO for the side being tuned
+/// with its channel's floor, else its range's.
 pub(super) fn swap_floor(app: &mut App, hz: u32) {
     let floors = unsafe { &mut *core::ptr::addr_of_mut!(FLOORS) };
+    let last = unsafe { &mut *core::ptr::addr_of_mut!(FLOOR_CH) };
     let (left_hz, f) = app.radio.auto_learned();
     if f != 0 {
-        let (bin, range) = floor_slots(left_hz);
-        floors[bin] = f;
-        floors[range] = f;
+        if let Some(i) = chan_slot(*last) {
+            floors[i] = f;
+        }
+        floors[range_slot(left_hz)] = f;
     }
-    let (bin, range) = floor_slots(hz);
-    app.radio.auto_seed = match floors[bin] {
-        0 => floors[range],
-        f => f,
+    let s = &app.sides[app.watching];
+    *last = if s.vfo_chan == ChVfoMode::Channel { s.channel_num } else { 0 };
+    app.radio.auto_seed = match chan_slot(*last).map(|i| floors[i]) {
+        Some(f) if f != 0 => f,
+        _ => floors[range_slot(hz)],
     };
 }
 
-/// A frequency's and its range's places in FLOORS.
-fn floor_slots(hz: u32) -> (usize, usize) {
+fn chan_slot(ch: u16) -> Option<usize> {
+    (1..=MAX_CHANNEL_NUM).contains(&ch).then(|| ch as usize - 1)
+}
+
+fn range_slot(hz: u32) -> usize {
     let mhz = hz / 1_000_000;
-    let bin = (hz / 12_500) as usize & 127 | if mhz < 300 { 0 } else { 128 };
-    let range = 256 + if mhz < 200 { 0 } else if mhz < 300 { 1 } else if mhz < 400 { 2 } else { 3 };
-    (bin, range)
+    RANGE_BASE + if mhz < 200 { 0 } else if mhz < 300 { 1 } else if mhz < 400 { 2 } else { 3 }
 }
 
 fn hop(app: &mut App, syst: &mut SYST) {
@@ -212,6 +238,8 @@ fn hop(app: &mut App, syst: &mut SYST) {
     app.scan.phase = ScanPhase::Scanning;
     app.scan.open_at = None;
     app.scan.checks = 0;
+    app.scan.judged = 0;
+    app.scan.carrier = false;
     app.apply_watching_to_radio(syst);
     let now = crate::hal::uptime::now32();
     app.scan.wait_until = now;
@@ -247,7 +275,10 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
     if app.mode != Mode::Scan {
         return;
     }
-    let squelch_open = app.radio.signal_busy();
+    // Stop only once the audio would open: on a tone channel that means the
+    // tone has matched, so another repeater's users on the same frequency
+    // only hold the scan for the tone decode time.
+    let squelch_open = app.radio.rx_heard();
 
     match app.scan.phase {
         ScanPhase::Scanning => {
@@ -257,9 +288,22 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
             if (since as i32) < 0 {
                 return;
             }
-            if app.scan.checks < 2 {
+            // Judge the carrier at NOISE_MS and RECHECK_MS later, while the
+            // reading is meaningful (a late pass skips it).
+            let j = NOISE_MS + app.scan.judged as u32 * RECHECK_MS;
+            if app.scan.judged < 2 && since >= j * T_MS {
+                app.scan.judged += 1;
+                if since < (j + 2) * T_MS && app.radio.noise_says_carrier(syst) {
+                    app.scan.carrier = true;
+                }
+            }
+            if app.scan.checks < 3 {
                 let (quick, margin, _) = SPEEDS[app.scan.speed as usize % SPEEDS.len()];
-                if since < (quick + app.scan.checks as u32 * RECHECK_MS) * T_MS {
+                let at = match app.scan.checks {
+                    0 => quick,
+                    c => (quick + RECHECK_MS).max(NOISE_MS) + (c as u32 - 1) * RECHECK_MS,
+                };
+                if since < at * T_MS {
                     return;
                 }
                 app.scan.checks += 1;
@@ -270,9 +314,23 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
                 if app.scan.checks == 1 {
                     app.radio.auto_scan_sample(syst);
                 }
+                // From NOISE_MS the demodulator has mostly settled: a clear
+                // carrier stops the checks, clear noise (55+) hops, and an
+                // in-between reading gets one more look. SLOW (margin 255)
+                // keeps the full wait.
                 if !maybe {
                     hop(app, syst);
                     return;
+                }
+                if app.scan.checks >= 2 {
+                    if margin == 255 || app.scan.carrier {
+                        app.scan.checks = 3;
+                    } else if app.scan.checks == 3 || !app.radio.noise_says_held(syst) {
+                        hop(app, syst);
+                        return;
+                    } else {
+                        return;
+                    }
                 }
             }
             if squelch_open {
@@ -284,6 +342,12 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
                     Some(t) if now.wrapping_sub(t) < SCAN_CONFIRM_MS * T_MS => return,
                     _ => {}
                 }
+            }
+            // Stop only on a real carrier: the squelch can open on noise
+            // just over AUTO's threshold (-111 dBm stops). The carrier window
+            // tells them apart; a later reading only adds strong carriers
+            // that keyed up after it.
+            if squelch_open && (app.scan.carrier || app.radio.noise_says_carrier(syst)) {
                 match app.settings.scan_mode {
                     0 => {
                         app.scan.phase = ScanPhase::WaitTime;
@@ -300,8 +364,23 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
                 }
                 return;
             }
-            app.scan.open_at = None;
-            if since >= SCAN_DWELL_MS * T_MS {
+            if !squelch_open {
+                app.scan.open_at = None;
+            }
+            // A carrier on a tone channel gets TONE_HOLD_MS from the hop for
+            // its tone to match. Timed from the hop and judged on the noise
+            // reading, not the squelch: a signal near the squelch threshold
+            // flickers it, and timing from its last opening skipped W1RKZ.
+            let tone_wait = since < TONE_HOLD_MS * T_MS
+                && app.radio.tone_unmatched()
+                && (app.scan.carrier || app.radio.noise_says_held(syst));
+            if since >= SCAN_DWELL_MS * T_MS && !tone_wait {
+                // A carrier that failed only on its tone is real traffic on
+                // a shared frequency, not noise: leave the floor alone.
+                let tone_miss = app.radio.tone_unmatched() && app.scan.carrier;
+                if app.sides[app.master].vfo_chan == ChVfoMode::Channel && !tone_miss {
+                    app.radio.auto_wasted_dwell(syst);
+                }
                 hop(app, syst);
             }
         }
@@ -317,7 +396,7 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST) {
         // Pause indefinitely while carrier is present; once it drops, wait
         // out a grace period before resuming ("Carrier" mode).
         ScanPhase::WaitLost => {
-            if squelch_open {
+            if squelch_open && app.radio.noise_says_held(syst) {
                 app.scan.dwell_ticks = SCAN_LOST_TIME_TICKS;
             } else if app.scan.dwell_ticks > 0 {
                 app.scan.dwell_ticks -= 1;

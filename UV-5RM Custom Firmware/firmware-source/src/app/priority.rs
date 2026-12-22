@@ -19,10 +19,16 @@ use crate::hal::delay;
 /// its ~35 ms and only happens with the squelch closed.
 const LOOK_TICKS: u16 = 100;
 const HOLD_TICKS: u16 = 500;
-/// After retuning: the first reading (the scan's MED quick check), then a
-/// second to confirm, since a band switch can leave the first unsettled.
-const SETTLE_MS: u32 = 25;
+/// After retuning: readings at 20 and 30 ms, the only window where the
+/// noise reading tells a carrier from band noise (by 50 ms a -73 dBm
+/// repeater reads like noise). The level alone passed on 2 m noise and
+/// kept jumping the main screen to an idle priority channel.
+const SETTLE_MS: u32 = 20;
 const RECHECK_MS: u32 = 10;
+/// A carrier must then decode the channel's receive tone within this
+/// (CTCSS matched in a median 138 ms on real traffic), so another group
+/// on the same frequency doesn't take the screen either.
+const TONE_MS: u32 = 300;
 
 pub(super) struct PriState {
     look: u16,
@@ -107,10 +113,12 @@ pub(super) fn poll(app: &mut App, syst: &mut SYST, signal: bool) {
     let orig = core::mem::replace(&mut app.sides[app.master], pri);
     app.apply_watching_to_radio(syst);
     delay::ms(syst, SETTLE_MS);
-    let found = app.radio.rssi_maybe_signal(syst, 0) && {
+    let first = app.radio.rssi_maybe_signal(syst, 0);
+    let quiet = first && app.radio.noise_says_carrier(syst);
+    let found = first && {
         delay::ms(syst, RECHECK_MS);
-        app.radio.rssi_maybe_signal(syst, 0)
-    };
+        app.radio.rssi_maybe_signal(syst, 0) && (quiet || app.radio.noise_says_carrier(syst))
+    } && app.radio.tone_within(syst, TONE_MS);
     if found {
         app.pri.saved = Some(orig);
         app.pri.hold = HOLD_TICKS;

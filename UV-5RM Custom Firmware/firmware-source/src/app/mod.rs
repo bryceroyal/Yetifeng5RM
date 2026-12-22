@@ -1,4 +1,6 @@
 mod convert;
+#[cfg(feature = "diag")]
+pub mod diag;
 mod input;
 mod keyfn;
 mod keys;

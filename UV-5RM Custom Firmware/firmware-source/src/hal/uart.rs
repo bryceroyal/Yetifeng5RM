@@ -64,6 +64,12 @@ pub fn take_byte() -> Option<u8> {
     cortex_m::interrupt::free(|cs| RX_RING.borrow(cs).borrow_mut().pop())
 }
 
+/// A received byte is waiting.
+#[cfg(feature = "diag")]
+pub fn peek_byte() -> bool {
+    cortex_m::interrupt::free(|cs| RX_RING.borrow(cs).borrow().len > 0)
+}
+
 pub fn write_byte(byte: u8) {
     let regs = unsafe { &*pac::Usart1::ptr() };
     while regs.sts().read().tdbe().bit_is_clear() {}

@@ -355,6 +355,7 @@ where
             if master_changed
                 || row2_input_changed
                 || p.freq_hz != s.freq_hz
+                || p.modulation != s.modulation
                 || (p.is_channel_mode, p.channel_num)
                     != (s.is_channel_mode, s.channel_num)
             {
@@ -712,6 +713,7 @@ where
     } else if mode != ChannelDisplayMode::Name || !app.side_is_channel_mode(i) {
         let freq_hz = if transmitting_here { app.side_tx_freq_hz(i) } else { app.side_freq_hz(i) };
         draw_frequency(lcd, freq_hz, freq_base, fg, bg, l.scale);
+        draw_mode_tuck(lcd, app.side_modulation(i), freq_base, l.scale, ink.unwrap_or(DIM()), bg);
     }
 
     if !shows_name(app, i) {
@@ -796,26 +798,15 @@ where
 
     // Tones: "T 100.0", "R D754N"; and the offset, right.
     let mut tones: TextBuf<24> = TextBuf::new();
-    for (lab, sa) in [("T", app.side_subaudio_tx(i)), ("R", app.side_subaudio_rx(i))] {
-        if sa != SubAudio::None && tones.as_str().len() > 0 {
+    for (lab, sa) in [("T ", app.side_subaudio_tx(i)), ("R ", app.side_subaudio_rx(i))] {
+        if sa == SubAudio::None {
+            continue;
+        }
+        if tones.as_str().len() > 0 {
             tones.write_str(" ").ok();
         }
-        match sa {
-            SubAudio::None => continue,
-            SubAudio::Ctcss(t) => {
-                tones.write_str(lab).ok();
-                tones.write_str(" ").ok();
-                put_dec(&mut tones, t as u32 / 10);
-                tones.write_str(".").ok();
-                put_dec(&mut tones, t as u32 % 10);
-            }
-            SubAudio::Dcs { code, inverted } => {
-                tones.write_str(lab).ok();
-                tones.write_str(" D").ok();
-                put_num(&mut tones, code as u32, 3, b'0', 8);
-                tones.write_str(if inverted { "I" } else { "N" }).ok();
-            }
-        }
+        tones.write_str(lab).ok();
+        put_tone(&mut tones, sa);
     }
     let base2 = y + 13 + FONT_5X8.baseline as i32;
     text(lcd, tones.as_str(), &FONT_5X8, MARGIN, base2, dim);
@@ -849,7 +840,8 @@ where
         draw_info(lcd, app, i, top, bg, ink);
     }
     if i == app.master_index() || !app.dtmf_dial_active() {
-        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink, MARGIN, false);
+        let tucked = mode_tucked(app, i);
+        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink, MARGIN, tucked);
     }
 }
 
@@ -968,13 +960,28 @@ fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
     }
 }
 
-/// `short`: leave out FM (the usual mode) to fit the compact band's row.
-fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>, x0: i32, short: bool)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let modulation = match app.side_modulation(i) {
-        Modulation::Fm if short => "",
+/// Writes a tone's value ("100.0", or "D023N" for DCS) and returns its kind
+/// ("PL" / "DCS"; "" for none).
+pub(crate) fn put_tone(w: &mut dyn super::Sink, sa: SubAudio) -> &'static str {
+    match sa {
+        SubAudio::None => "",
+        SubAudio::Ctcss(t) => {
+            put_dec(w, t as u32 / 10);
+            w.write_str(".").ok();
+            put_dec(w, t as u32 % 10);
+            "PL"
+        }
+        SubAudio::Dcs { code, inverted } => {
+            w.write_str("D").ok();
+            put_num(w, code as u32, 3, b'0', 8);
+            w.write_str(if inverted { "I" } else { "N" }).ok();
+            "DCS"
+        }
+    }
+}
+
+fn mod_label(m: Modulation) -> &'static str {
+    match m {
         Modulation::Fm => "FM",
         Modulation::Am => "AM",
         Modulation::Usb => "USB",
@@ -982,7 +989,34 @@ where
         // because `Modulation` is shared with `drivers::fd6818b`.
         Modulation::Cw => "CW",
         Modulation::Cwf => "CWF",
-    };
+    }
+}
+
+/// The mode tucked under the last two digits of a frequency, right-aligned
+/// with them: the small tail digits leave 8 px free below them on the large
+/// (scale 3) size and 7 px under the 6x10 tail of the compact one.
+pub(crate) fn draw_mode_tuck<D>(lcd: &mut D, m: Modulation, freq_base: i32, scale: i32, fg: Rgb565, bg: Rgb565)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let w = if scale >= 3 { 3 * TINY_W } else { 2 * SMALL_W };
+    fill(lcd, SCREEN_W - 2 - w, freq_base - 7, w, 8, bg);
+    let l = mod_label(m);
+    text(lcd, l, &FONT_5X8, SCREEN_W - 2 - l.len() as i32 * TINY_W, freq_base - 1, fg);
+}
+
+/// Whether side `i` shows its mode under the frequency instead of on the
+/// mode line: whenever the frequency is on screen.
+fn mode_tucked(app: &app::App, i: usize) -> bool {
+    app.channel_display_mode() != ChannelDisplayMode::Name || !app.side_is_channel_mode(i)
+}
+
+/// `short`: leave the mode out (it is tucked under the frequency).
+fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>, x0: i32, short: bool)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let modulation = if short { "" } else { mod_label(app.side_modulation(i)) };
     let power = match app.side_power(i) {
         Power::Low => "LOW",
         Power::Mid => "MID",
