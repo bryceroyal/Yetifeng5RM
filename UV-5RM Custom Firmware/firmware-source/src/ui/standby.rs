@@ -800,14 +800,23 @@ where
     let x = SCREEN_W - tail_w - super::font::digits_width(head.as_str(), sc);
     super::font::digits(lcd, head.as_str(), x, top, sc, color, bg);
     let tx = SCREEN_W - tail_w;
+    // Everything opaque: the scan screen draws over the last frequency
+    // without clearing it first. The mode's slot is cleared so a
+    // shorter mode leaves nothing behind: as wide as the small digits beside
+    // or above it.
     let m = mode.unwrap_or("");
     let mx = SCREEN_W - m.len() as i32 * CW;
-    if big {
+    let slot = tail_w.max(m.len() as i32 * CW);
+    let my = if big {
         super::font::digits(lcd, tail.as_str(), tx, top + 2 * RH, 1, color, bg);
-        text(lcd, m, &FONT_5X8, mx, top + FONT_5X8.baseline as i32, DIM());
+        top
     } else {
-        text(lcd, tail.as_str(), &FONT_5X8, tx, top + FONT_5X8.baseline as i32, color);
-        text(lcd, m, &FONT_5X8, mx, top + RH + FONT_5X8.baseline as i32, DIM());
+        super::font::text(lcd, tail.as_str(), tx, top + FONT_5X8.baseline as i32, &FONT_5X8, color, Some(bg));
+        top + RH
+    };
+    if mode.is_some() {
+        fill(lcd, SCREEN_W - slot, my, slot, RH, bg);
+        super::font::text(lcd, m, mx, my + FONT_5X8.baseline as i32, &FONT_5X8, DIM(), Some(bg));
     }
     x
 }

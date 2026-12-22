@@ -2765,8 +2765,8 @@ fn test_font() {
     println!("text renderer");
     reset(146_520_000);
     let all: String = (32u8..127).map(|b| b as char).collect();
-    // The firmware's 5x8 sheet (M and W redrawn), at 1x and 2x, against a
-    // plain pixel-by-pixel reference.
+    // The firmware's 5x8 sheet (M and W redrawn) and its large font (2x
+    // text), against a plain pixel-by-pixel reference.
     const SHEET: &[u8] = include_bytes!("../../firmware-source/src/ui/font_5x8.raw");
     let lit = |g: i32, dx: i32, dy: i32| -> bool {
         let (x, y) = ((g % 16) * 5 + dx, (g / 16) * 8 + dy);
@@ -2783,7 +2783,7 @@ fn test_font() {
         }
     };
     for (name, sc, ff) in fonts {
-        let (fw, fh, fb) = (5 * sc, 8 * sc, 6 * sc);
+        let (fw, fh, fb) = (5 * sc, 8 * sc, if sc >= 2 { 7 * sc } else { 6 });
         for opaque in [false, true] {
             let mut bad = 0;
             let mut cases = 0;
@@ -2812,7 +2812,16 @@ fn test_font() {
                             if !(0..160).contains(&gx) || !(0..128).contains(&gy) {
                                 continue;
                             }
-                            if lit(g, px / sc, py / sc) {
+                            let big = if sc >= 2 { ui::font::BIG_CHARS.find(c.to_ascii_uppercase()) } else { None };
+                            let on = match big {
+                                // Large font: 8x14 inset one pixel in the 10x16 cell.
+                                Some(i) => {
+                                    let (bx, by) = (px - 1, py - 1);
+                                    (0..8).contains(&bx) && (0..14).contains(&by) && ui::font::BIG[i][by as usize] & (0x80 >> bx) != 0
+                                }
+                                None => lit(g, px / sc, py / sc),
+                            };
+                            if on {
                                 sim().fb[(gy * 160 + gx) as usize] = fg.into_storage();
                             } else if opaque {
                                 sim().fb[(gy * 160 + gx) as usize] = bg.into_storage();
