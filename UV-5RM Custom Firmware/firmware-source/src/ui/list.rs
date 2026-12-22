@@ -332,7 +332,15 @@ fn draw_row_content(
     let label_is_empty = label.is_empty();
 
     if !label_is_empty {
-        line_text(lcd, label, LEFT, baseline, fg);
+        // 16 cells a row: a value at the right wins, and the label stops a
+        // cell short of it so long labels never run into it.
+        let cols = (SCREEN_W / FONT_2X.character_size.width as i32) as usize;
+        let room = match value {
+            Some(v) => cols.saturating_sub(v.len() + if arrows { 3 } else { 1 }),
+            None => cols,
+        };
+        // Labels are ASCII, so a byte cut is a character cut.
+        line_text(lcd, label.get(..room).unwrap_or(label), LEFT, baseline, fg);
     }
 
     let Some(value) = value else {

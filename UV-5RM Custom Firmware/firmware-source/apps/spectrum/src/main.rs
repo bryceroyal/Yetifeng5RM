@@ -31,13 +31,16 @@ const MARKER: u16 = theme::BRIGHT; // yellow
 const CYAN: u16 = theme::TEXT;
 
 const SCREEN_W: usize = 160;
-const HEADER_Y: i16 = 1;
-const GRAPH_TOP: i16 = 11;
-const GRAPH_BOTTOM: i16 = 71;
-const WF_TOP: i16 = 73;
+// On the text grid (rows of 8): the span in row 0, the graph in rows 1-8
+// (a pixel's gap above the waterfall), the waterfall in rows 9-12, and two
+// status lines in rows 14 and 15.
+const HEADER_Y: i16 = 0;
+const GRAPH_TOP: i16 = 8;
+const GRAPH_BOTTOM: i16 = 70;
+const WF_TOP: i16 = 72;
 const WF_H: usize = 32;
-const LINE1_Y: i16 = 110;
-const LINE2_Y: i16 = 119;
+const LINE1_Y: i16 = 112;
+const LINE2_Y: i16 = 120;
 
 const WF_POOL: usize = 1024;
 
@@ -1075,9 +1078,10 @@ fn draw_status(api: &Api, st: &mut State) {
     let mut line1 = Buf::new();
     if st.entering_freq {
         (api.fill_rect)(0, LINE1_Y, SCREEN_W as u16, 128 - LINE1_Y as u16, BLACK);
-        (api.draw_text)(0, LINE1_Y + 5, b"FREQ".as_ptr(), 4, MARKER, BLACK, F5);
-        let right = (api.entry_draw)(&st.input, 26, LINE1_Y, 2, 0, MARKER, BLACK);
-        (api.draw_text)(right + 3, LINE1_Y + 8, b"MHz".as_ptr(), 3, GRAY, BLACK, F5);
+        // "FREQ", the typed frequency in 10x16 digits, "MHZ".
+        (api.draw_text)(0, LINE2_Y, b"FREQ".as_ptr(), 4, MARKER, BLACK, F5);
+        let right = (api.entry_draw)(&st.input, 25, LINE1_Y, 2, 0, MARKER, BLACK);
+        (api.draw_text)(right + 5, LINE2_Y, b"MHZ".as_ptr(), 3, GRAY, BLACK, F5);
         return;
     } else if st.listening {
         // The main screen's meter, and the frequency below it.

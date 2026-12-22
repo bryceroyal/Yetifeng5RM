@@ -10,26 +10,25 @@ const KEY_DOWN: u8 = 15;
 /// The colour scheme, shared with the firmware and the other apps.
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
 const GRAY: u16 = theme::DIM;
 const GREEN: u16 = theme::BRIGHT;
 
-const F6: u8 = 1; // 6x10
-const F9: u8 = 2; // 9x18
 
 const SCREEN_W: i16 = 160;
 const SCREEN_H: i16 = 128;
 
-const TITLE_Y: i16 = 4;
-const FREQ_Y: i16 = 30;
-const STATUS_CLEAR_Y: i16 = 58;
-const STATUS_CLEAR_H: i16 = 28;
-const STATUS_Y: i16 = 61;
-const TONE_X: i16 = 90;
-const HINT_Y: i16 = 111;
-const SWITCH_Y: i16 = 99;
+// On the text grid: the frequency in rows 3-4, the status in rows 6-11
+// (state, the tone at 2x, its DCS twin), the key hints in rows 13 and 15.
+const FREQ_ROW: i16 = 3;
+const STATUS_ROW: i16 = 6;
+const STATUS_ROWS: i16 = 6;
+const TONE_ROW: i16 = 8;
+const TWIN_ROW: i16 = 11;
 
 /// Search is the second part of the SEARCH QT package.
 const SEG_SEARCH: u8 = 1;
@@ -69,7 +68,6 @@ fn dcs_twin(idx: i32) -> i32 {
     }
 }
 
-const TWIN_Y: i16 = STATUS_Y + 13;
 
 /// A single successful decode is trusted immediately for DCS; CTCSS needs
 /// this many consecutive ticks agreeing on the same candidate, since a CTCSS
@@ -250,13 +248,7 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
 
 // ui
 
-fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
-    (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
-}
 
-fn clear_strip(api: &Api, y: i16, h: i16) {
-    (api.fill_rect)(0, y, SCREEN_W as u16, h as u16, BLACK);
-}
 
 fn draw(api: &Api) -> AppResult {
     let st = unsafe { &STATE };
@@ -269,7 +261,7 @@ fn draw(api: &Api) -> AppResult {
     if prev.is_none() {
         full_redraw(api);
     } else if prev != Some(snap) {
-        clear_strip(api, STATUS_CLEAR_Y, STATUS_CLEAR_H);
+        grid::clear_rows(api, STATUS_ROW, STATUS_ROWS);
         draw_status(api, &snap);
     }
 
@@ -279,12 +271,12 @@ fn draw(api: &Api) -> AppResult {
 
 fn full_redraw(api: &Api) {
     (api.fill_rect)(0, 0, SCREEN_W as u16, SCREEN_H as u16, BLACK);
-    text(api, 4, TITLE_Y, b"QT SCAN", WHITE, BLACK, F6);
+    grid::title(api, b"QT SCAN");
 
     let freq = (api.get_master_freq)();
     let mut buf = [0u8; 12];
     let n = (api.fmt_freq)(freq, buf.as_mut_ptr()) as usize;
-    text(api, 4, FREQ_Y, &buf[..n], WHITE, BLACK, F9);
+    grid::at(api, 0, FREQ_ROW, &buf[..n], WHITE, grid::DIG);
 
     let st = unsafe { &STATE };
     draw_status(
@@ -295,8 +287,8 @@ fn full_redraw(api: &Api) {
         },
     );
 
-    text(api, 4, SWITCH_Y, b"1 SEARCH", GRAY, BLACK, F6);
-    text(api, 4, HINT_Y, b"MENU SAVE  EXIT", GRAY, BLACK, F6);
+    grid::hint(api, 13, b"1 SEARCH");
+    grid::hint(api, 15, b"MENU SAVE  EXIT");
 }
 
 fn draw_status(api: &Api, snap: &Snap) {
@@ -305,19 +297,19 @@ fn draw_status(api: &Api, snap: &Snap) {
         Phase::Detecting => b"DETECTING...",
         Phase::Found => b"FOUND",
     };
-    text(api, 4, STATUS_Y, status, WHITE, BLACK, F6);
+    grid::at(api, 0, STATUS_ROW, status, WHITE, grid::SMALL);
 
     if snap.phase == Phase::Found {
         let mut buf = [0u8; 16];
         let n = (api.subaudio_format)(snap.tone_index, buf.as_mut_ptr(), 16)
             as usize;
-        text(api, TONE_X, STATUS_Y, &buf[..n], GREEN, BLACK, F6);
+        grid::at(api, 0, TONE_ROW, &buf[..n], GREEN, grid::BIG);
 
         let twin = dcs_twin(snap.tone_index);
         if twin >= 0 {
             let n = (api.subaudio_format)(twin, buf.as_mut_ptr(), 16) as usize;
-            text(api, 4, TWIN_Y, b"SAME AS", GRAY, BLACK, F6);
-            text(api, TONE_X, TWIN_Y, &buf[..n], GREEN, BLACK, F6);
+            let x = grid::at(api, 0, TWIN_ROW, b"SAME AS ", GRAY, grid::SMALL);
+            grid::text(api, x, TWIN_ROW * grid::RH, &buf[..n], GREEN, BLACK, grid::SMALL);
         }
     }
 }

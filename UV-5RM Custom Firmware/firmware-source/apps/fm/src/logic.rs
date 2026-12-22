@@ -24,51 +24,33 @@ const SEEK_TIMEOUT_100US: u32 = 30_000;
 /// The colour scheme, shared with the firmware and the other apps.
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
 const BRIGHT: u16 = theme::BRIGHT;
 const DIM: u16 = theme::DIM;
 const LINE: u16 = theme::LINE;
-const LIST_TEXT: u16 = theme::LIST_TEXT;
-const TITLE_BG: u16 = theme::TITLE_BG;
-/// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = theme::TITLE_TEXT;
-const SELECT_BG: u16 = theme::SELECT_BG;
-const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 
 const F5: u8 = 0; // 5x8
-const F6: u8 = 1; // 6x10
-const FW6: i16 = 6;
 
 const SCREEN_W: i16 = 160;
 const SCREEN_H: i16 = 128;
-const RIGHT_MARGIN: i16 = 4;
 
 /// The receive meter's layout and S-meter maths, shared with the firmware's
 /// main and scan screens so the meter looks the same everywhere.
 #[path = "../../../rx_meter.rs"]
 mod rx_meter;
 
-const HEADER_CLEAR_Y: i16 = 16;
-const HEADER_CLEAR_H: i16 = 12;
-const HEADER_TOP: i16 = 18;
-/// The frequency in double-size 7-segment digits (16x32, 18 apart; "." 8
-/// wide), drawn by the firmware, centred.
-const F_SEG7_BIG: u8 = 5;
-const FREQ_CLEAR_Y: i16 = 32;
-const FREQ_CLEAR_H: i16 = 54;
-const FREQ_TOP: i16 = 34;
-const MHZ_TOP: i16 = FREQ_TOP + 32 - 8;
-const HINT_TOP: i16 = 89; // 6x10 baseline 98, as on the scan screen
+/// On the text grid: the frequency (20x32 digits) in rows 4-7, hints in row 11.
+const FREQ_ROW: i16 = 4;
+const FREQ_TOP: i16 = FREQ_ROW * grid::RH;
+const HINT_ROW: i16 = 11;
 const MARGIN: i16 = rx_meter::MARGIN as i16;
 /// FM signal strength is in dBuV; 0 dBm is 107 dBuV.
 const DBUV_AT_0DBM: i32 = 107;
 
-const TITLE_HEIGHT: i16 = 14;
-const ROW_HEIGHT: i16 = 14;
-const LIST_TOP: i16 = 14;
-const VISIBLE_ROWS: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -526,7 +508,6 @@ fn draw(api: &Api) -> AppResult {
                     || p.input != snap.input
                     || p.deci_mhz != snap.deci_mhz
                 {
-                    clear_strip(api, FREQ_CLEAR_Y, FREQ_CLEAR_H);
                     draw_freq(api, &snap);
                 }
                 if (p.seeking, p.rssi) != (snap.seeking, snap.rssi) {
@@ -549,27 +530,20 @@ fn draw(api: &Api) -> AppResult {
     AppResult::Continue
 }
 
-fn title(api: &Api, s: &[u8]) {
-    (api.fill_rect)(0, 0, SCREEN_W as u16, TITLE_HEIGHT as u16, TITLE_BG);
-    let tw = s.len() as i16 * FW6;
-    text(api, (SCREEN_W - tw) / 2, 2, s, TITLE_FG, TITLE_BG, F6);
-}
-
 fn full_redraw_tuning(api: &Api, snap: &Snap) {
     clear_strip(api, 0, SCREEN_H);
-    title(api, b"FM RADIO");
+    grid::title(api, b"FM RADIO");
     unsafe { STATE.meter.drawn = false };
     draw_header(api, snap);
     draw_freq(api, snap);
     draw_status(api, snap);
-    text(api, MARGIN, HINT_TOP, b"VM CH/VFO  MENU SAVE", DIM, BLACK, F6);
+    grid::hint(api, HINT_ROW, b"VM CH/VFO  MENU SAVE");
     (api.fill_rect)(MARGIN, rx_meter::RULE_Y as i16, (SCREEN_W - 2 * MARGIN) as u16, 1, LINE);
 }
 
+/// VFO or the channel, in the title's second row.
 fn draw_header(api: &Api, snap: &Snap) {
-    clear_strip(api, HEADER_CLEAR_Y, HEADER_CLEAR_H);
     let mut buf = [0u8; 8];
-    // The title says FM; this says which mode and channel.
     let n = if snap.channel_mode {
         let idx = snap.channel_index as usize + 1;
         buf[..3].copy_from_slice(b"CH ");
@@ -580,26 +554,26 @@ fn draw_header(api: &Api, snap: &Snap) {
         buf[..3].copy_from_slice(b"VFO");
         3
     };
-    text(api, MARGIN, HEADER_TOP, &buf[..n], WHITE, BLACK, F6);
+    grid::title_note(api, &buf[..n], WHITE, 5);
 }
 
-/// Draws `s` centred; returns its right edge.
-fn big_centred(api: &Api, s: &[u8], fg: u16) -> i16 {
-    let w: i16 = s.iter().map(|&c| if c == b'.' { 8 } else { 18 }).sum();
-    let x = (SCREEN_W - w) / 2;
-    text(api, x, FREQ_TOP, s, fg, BLACK, F_SEG7_BIG);
-    x + w
-}
-
+/// The frequency in 20x32 digits, always five characters wide (" 87.5") so
+/// it doesn't shift, with "MHZ" after it; the pair centred.
 fn draw_freq(api: &Api, snap: &Snap) {
+    grid::clear_rows(api, FREQ_ROW, 4);
     if !snap.input.is_empty() {
         (api.entry_draw)(&snap.input, SCREEN_W / 2, FREQ_TOP, 4, 2, WHITE, BLACK);
     } else {
-        let mut buf = [0u8; 8];
-        let n = fmt_deci(api, snap.deci_mhz, &mut buf);
-        // "MHz" just right of the centred frequency, on the digits' baseline.
-        let right = big_centred(api, &buf[..n], BRIGHT);
-        text(api, right + 2, MHZ_TOP, b"MHz", DIM, BLACK, F6);
+        let mut f = [0u8; 8];
+        let n = fmt_deci(api, snap.deci_mhz, &mut f);
+        let mut buf = [b' '; 5];
+        let pad = 5usize.saturating_sub(n);
+        buf[pad..].copy_from_slice(&f[..5 - pad]);
+        let s = &buf[..];
+        let w = grid::width(5, grid::DIG2) + grid::CW + grid::width(3, grid::SMALL);
+        let x = (SCREEN_W - w) / 2;
+        let right = grid::text(api, x, FREQ_TOP, s, BRIGHT, BLACK, grid::DIG2);
+        grid::text(api, right + grid::CW, FREQ_TOP + 3 * grid::RH, b"MHZ", DIM, BLACK, grid::SMALL);
     }
 }
 
@@ -618,83 +592,29 @@ fn draw_status(api: &Api, snap: &Snap) {
 
 fn full_redraw_picker(api: &Api, snap: &Snap) {
     clear_strip(api, 0, SCREEN_H);
+    grid::title(api, b"SAVE TO");
     draw_picker(api, snap);
 }
 
 fn draw_picker(api: &Api, snap: &Snap) {
-    // 标题栏
-    (api.fill_rect)(0, 0, SCREEN_W as u16, TITLE_HEIGHT as u16, TITLE_BG);
-    let title = b"SAVE TO";
-    let tw = title.len() as i16 * FW6;
-    text(api, (SCREEN_W - tw) / 2, 2, title, TITLE_FG, TITLE_BG, F6);
-
     let selected = snap.picker_selected as usize;
-    let top = scroll_top(selected);
-    for slot in 0..VISIBLE_ROWS {
+    let top = grid::scroll_top(CHANNEL_COUNT, selected);
+    for slot in 0..grid::LIST_ROWS {
         let index = top + slot;
-        let row_top = LIST_TOP + slot as i16 * ROW_HEIGHT;
-        if index < CHANNEL_COUNT {
-            draw_picker_row(api, index, selected, row_top);
-        } else {
-            (api.fill_rect)(
-                0,
-                row_top,
-                SCREEN_W as u16,
-                ROW_HEIGHT as u16,
-                BLACK,
-            );
+        if index >= CHANNEL_COUNT {
+            grid::list_row(api, slot, b"", b"", false);
+            continue;
         }
-    }
-}
-
-fn scroll_top(selected: usize) -> usize {
-    if CHANNEL_COUNT <= VISIBLE_ROWS {
-        return 0;
-    }
-    let half = VISIBLE_ROWS / 2;
-    selected
-        .saturating_sub(half)
-        .min(CHANNEL_COUNT - VISIBLE_ROWS)
-}
-
-fn draw_picker_row(api: &Api, index: usize, selected: usize, row_top: i16) {
-    let is_sel = index == selected;
-    let bg = if is_sel { SELECT_BG } else { BLACK };
-    let fg = if is_sel { SELECT_TEXT } else { LIST_TEXT };
-    (api.fill_rect)(0, row_top, SCREEN_W as u16, ROW_HEIGHT as u16, bg);
-    let text_top = row_top + 2;
-
-    let mut buf = [0u8; 8];
-    let n = index as usize + 1;
-    buf[0] = b'C';
-    buf[1] = b'H';
-    buf[2] = b' ';
-    buf[3] = b'0' + (n / 10) as u8;
-    buf[4] = b'0' + (n % 10) as u8;
-    text(api, 4, text_top, &buf[..5], fg, bg, F6);
-
-    let deci = channels()[index];
-    if deci == CHANNEL_EMPTY {
-        text(
-            api,
-            SCREEN_W - RIGHT_MARGIN - 5 * FW6,
-            text_top,
-            b"EMPTY",
-            fg,
-            bg,
-            F6,
-        );
-    } else {
-        let m = fmt_deci(api, deci, &mut buf);
-        let w = m as i16 * FW6;
-        text(
-            api,
-            SCREEN_W - RIGHT_MARGIN - w,
-            text_top,
-            &buf[..m],
-            fg,
-            bg,
-            F6,
-        );
+        let n = index + 1;
+        let label = [b'C', b'H', b' ', b'0' + (n / 10) as u8, b'0' + (n % 10) as u8];
+        let mut buf = [0u8; 8];
+        let deci = channels()[index];
+        let value: &[u8] = if deci == CHANNEL_EMPTY {
+            b"EMPTY"
+        } else {
+            let m = fmt_deci(api, deci, &mut buf);
+            &buf[..m]
+        };
+        grid::list_row(api, slot, &label, value, index == selected);
     }
 }

@@ -309,30 +309,21 @@ extern "C" fn blit(_x: i16, _y: i16, _w: u16, _h: u16, _p: *const u16) {}
 extern "C" fn draw_text(x: i16, y: i16, t: *const u8, len: u16, fg: u16, bg: u16, font: u8) -> u16 {
     let bytes = unsafe { std::slice::from_raw_parts(t, len as usize) };
     let text = std::str::from_utf8(bytes).unwrap();
+    // As the firmware's app call does: themed colours, then the firmware's
+    // own renderer (5x8; the large font at 10x16; digits at 10x16 or 20x32).
+    let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
+    let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
     if font == 4 || font == 5 {
-        // Themed first, as the firmware does: the unlit segments mix the two.
-        let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
-        let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
-        let scale = if font == 5 { 4 } else { 2 };
-        assert!(x as i32 + ui::font::seg7_width(text, scale) <= W as i32, "7-segment text runs off the screen: {text:?}");
-        return ui::font::seg7(sim(), text, x as i32, y as i32, scale, fg, bg) as u16;
+        let scale = if font == 5 { 2 } else { 1 };
+        assert!(x as i32 + ui::font::digits_width(text, scale) <= W as i32, "digits run off the screen: {text:?} at x={x}");
+        return ui::font::digits(sim(), text, x as i32, y as i32, scale, fg, bg) as u16;
     }
-    let f: &MonoFont<'_> = match font {
-        2 => &FONT_9X18,
-        1 => &FONT_6X10,
-        _ => &FONT_5X8,
-    };
+    let f = if font == 2 { &ui::font::FONT_10X16 } else { &ui::font::FONT_5X8 };
     assert!(
         x as i32 + text.len() as i32 * f.character_size.width as i32 <= W as i32 + 1,
         "text runs off the screen: {text:?} at x={x}"
     );
-    let style = MonoTextStyleBuilder::new()
-        .font(f)
-        .text_color(Rgb565::from(RawU16::new(fg)))
-        .background_color(Rgb565::from(RawU16::new(bg)))
-        .build();
-    Text::new(text, Point::new(x as i32, y as i32 + f.baseline as i32), style).draw(sim()).ok();
-    x as u16 + (text.len() as u16 * f.character_size.width as u16)
+    ui::font::text(sim(), text, x as i32, y as i32 + f.baseline as i32, f, fg, Some(bg)) as u16
 }
 extern "C" fn draw_line(_: i16, _: i16, _: i16, _: i16, _: u16) {}
 extern "C" fn draw_circle(_: i16, _: i16, _: u16, _: u16, _: bool) {}
@@ -1550,14 +1541,15 @@ fn test_search_qt() {
     run(app, 1);
     shot("sq_6_qt_dcs_twin");
     check(qtscan2::debug_found() == d047n, "QT Scan finds it");
-    let twin_row = (74..84).any(|y| (90..160).any(|x| sim().fb[y * W + x] != 0));
+    // The twin is in text-grid row 11, after "SAME AS " (8 cells).
+    let twin_row = (88..96).any(|y| (40..160).any(|x| sim().fb[y * W + x] != 0));
     check(twin_row, "and shows SAME AS D023I");
     check(press(app, KEY_MENU), "Menu saves and exits");
     check(sim().sub_saved == Some((8, false)), "saved D047N to receive only");
     sq_open(OUT);
     add(OUT, 120, IDX_100, |_| true);
     run(app, 1);
-    let twin_row = (74..84).any(|y| (0..160).any(|x| sim().fb[y * W + x] != 0));
+    let twin_row = (88..96).any(|y| (0..160).any(|x| sim().fb[y * W + x] != 0));
     check(!twin_row, "no SAME AS line for a CTCSS tone");
 
     println!("SEARCH QT: switching to Search");
