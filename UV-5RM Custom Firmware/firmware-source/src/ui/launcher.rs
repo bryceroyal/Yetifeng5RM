@@ -43,7 +43,7 @@ where
         let mut buf: crate::ui::TextBuf<16> = crate::ui::TextBuf::new();
         let _ = buf.write_str("LDERR ");
         super::put_dec(&mut buf, err as u32);
-        let y = crate::drivers::st7735::HEIGHT as i32 - 9;
-        super::font::text(lcd, buf.as_str(), 2, y, &FONT_5X8, super::theme::RED(), None);
+        let y = crate::drivers::st7735::HEIGHT as i32 - 8 + FONT_5X8.baseline as i32;
+        super::font::text(lcd, buf.as_str(), 0, y, &FONT_5X8, super::theme::RED(), None);
     }
 }

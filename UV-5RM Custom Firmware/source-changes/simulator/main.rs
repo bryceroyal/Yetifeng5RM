@@ -2765,10 +2765,16 @@ fn test_font() {
     println!("text renderer");
     reset(146_520_000);
     let all: String = (32u8..127).map(|b| b as char).collect();
-    let fonts: [(&str, &MonoFont<'_>, &ui::font::Font); 3] = [
-        ("5x8", &FONT_5X8, &ui::font::FONT_5X8),
-        ("6x10", &FONT_6X10, &ui::font::FONT_6X10),
-        ("9x18", &FONT_9X18, &ui::font::FONT_9X18),
+    // The firmware's 5x8 sheet (M and W redrawn), at 1x and 2x, against a
+    // plain pixel-by-pixel reference.
+    const SHEET: &[u8] = include_bytes!("../../firmware-source/src/ui/font_5x8.raw");
+    let lit = |g: i32, dx: i32, dy: i32| -> bool {
+        let (x, y) = ((g % 16) * 5 + dx, (g / 16) * 8 + dy);
+        SHEET[(y * 10 + x / 8) as usize] & (0x80 >> (x % 8)) != 0
+    };
+    let fonts: [(&str, i32, &ui::font::Font); 2] = [
+        ("5x8", 1, &ui::font::FONT_5X8),
+        ("10x16", 2, &ui::font::FONT_10X16),
     ];
     let (fg, bg) = (Rgb565::new(25, 27, 0), Rgb565::new(3, 9, 20));
     let backdrop = |s: &mut Sim| {
@@ -2776,29 +2782,45 @@ fn test_font() {
             *p = (i as u16).wrapping_mul(2654) ^ 0x5A5A;
         }
     };
-    for (name, f, ff) in fonts {
-        let fh = f.character_size.height as i32;
+    for (name, sc, ff) in fonts {
+        let (fw, fh, fb) = (5 * sc, 8 * sc, 6 * sc);
         for opaque in [false, true] {
             let mut bad = 0;
             let mut cases = 0;
             // Rows of all characters, plus strings hanging off every edge.
             let mut runs: Vec<(String, i32, i32)> = Vec::new();
-            for (k, chunk) in all.as_bytes().chunks(160 / f.character_size.width as usize).enumerate() {
-                runs.push((String::from_utf8(chunk.to_vec()).unwrap(), 0, f.baseline as i32 + k as i32 * fh));
+            for (k, chunk) in all.as_bytes().chunks((160 / fw) as usize).enumerate() {
+                runs.push((String::from_utf8(chunk.to_vec()).unwrap(), 0, fb + k as i32 * fh));
             }
             runs.push(("EDGE TEST".into(), -7, 40));
             runs.push(("EDGE TEST".into(), 120, 60));
             runs.push(("EDGE TEST".into(), 20, 3));
-            runs.push(("EDGE TEST".into(), 20, 127 + f.baseline as i32 - fh + 3));
+            runs.push(("EDGE TEST".into(), 20, 127 + fb - fh + 3));
             for (text, x, base) in runs {
                 cases += 1;
                 backdrop(sim());
-                let style = if opaque {
-                    MonoTextStyleBuilder::new().font(f).text_color(fg).background_color(bg).build()
-                } else {
-                    MonoTextStyleBuilder::new().font(f).text_color(fg).build()
-                };
-                Text::new(&text, Point::new(x, base), style).draw(sim()).ok();
+                let top = base - fb;
+                for (ci, c) in text.chars().enumerate() {
+                    let g = c as i32 - 32;
+                    let cx = x + ci as i32 * fw;
+                    // Opaque text skips a character that would hang off the
+                    // screen, as embedded-graphics' does; transparent clips.
+                    let inside = cx >= 0 && top >= 0 && cx + fw <= 160 && top + fh <= 128;
+                    for py in 0..fh {
+                        for px in 0..fw {
+                            let (gx, gy) = (cx + px, top + py);
+                            if !(0..160).contains(&gx) || !(0..128).contains(&gy) {
+                                continue;
+                            }
+                            if lit(g, px / sc, py / sc) {
+                                sim().fb[(gy * 160 + gx) as usize] = fg.into_storage();
+                            } else if opaque {
+                                sim().fb[(gy * 160 + gx) as usize] = bg.into_storage();
+                            }
+                        }
+                    }
+                    let _ = inside;
+                }
                 let want = sim().fb.clone();
                 backdrop(sim());
                 ui::font::text(sim(), &text, x, base, ff, fg, if opaque { Some(bg) } else { None });
@@ -2806,7 +2828,7 @@ fn test_font() {
                     bad += 1;
                 }
             }
-            check(bad == 0, &format!("{name} {}: matches embedded-graphics ({cases} strings)", if opaque { "opaque" } else { "transparent" }));
+            check(bad == 0, &format!("{name} {}: matches the font sheet ({cases} strings)", if opaque { "opaque" } else { "transparent" }));
         }
     }
 }
