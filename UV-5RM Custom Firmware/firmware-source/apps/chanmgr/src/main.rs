@@ -19,7 +19,7 @@ const CONTACT_COUNT: usize = 20;
 const SUBAUDIO_MAX_INDEX: i32 = 259;
 const OCCUPIED_BYTES: usize = 125; // 1000 bits
 
-const VISIBLE_ROWS: usize = 8;
+const VISIBLE_ROWS: usize = 7;
 
 static mut API_PTR: *const Api = core::ptr::null();
 

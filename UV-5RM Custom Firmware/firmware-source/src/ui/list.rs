@@ -1,4 +1,4 @@
-use super::font::FONT_6X10;
+use super::font::FONT_10X16 as FONT_2X;
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -13,13 +13,16 @@ use super::theme::LIST_TEXT as FG;
 pub use super::theme::TITLE_BG as TITLE_BG;
 pub use super::theme::SELECT_BG as SELECT_BG;
 
-const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
+// On the text grid: the title and each row are 2x text, 16 high, so seven
+// rows fill the screen below the title.
+const ROW_HEIGHT: i32 = FONT_2X.character_size.height as i32;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;
 const LIST_TOP: i32 = TITLE_HEIGHT;
 const VISIBLE_ROWS: usize = ((SCREEN_H - LIST_TOP) / ROW_HEIGHT) as usize;
-const RIGHT_MARGIN: i32 = 4;
+const RIGHT_MARGIN: i32 = 0;
+const LEFT: i32 = 0;
 
-const ARROW_GAP: i32 = 6;
+const ARROW_GAP: i32 = 0;
 
 const TITLE_MAX: usize = 16;
 const VALUE_MAX: usize = 18;
@@ -221,8 +224,13 @@ where
     lcd.fill_solid(&Rectangle::new(
         Point::new(0, 0),
         Size::new(SCREEN_W as u32, TITLE_HEIGHT as u32),
-    ), TITLE_BG()).ok();
-    draw_centered(lcd, title, FONT_6X10.baseline as i32 + 2);
+    ), BG()).ok();
+    super::font::text(lcd, title, LEFT, FONT_2X.baseline as i32, &FONT_2X, super::theme::BRIGHT(), None);
+    // The rule under the title, on its last pixel row.
+    lcd.fill_solid(&Rectangle::new(
+        Point::new(0, TITLE_HEIGHT - 1),
+        Size::new(SCREEN_W as u32, 1),
+    ), super::theme::LINE()).ok();
 }
 
 /// One screen line composed in RAM. Drawing calls land here and only pixels
@@ -320,11 +328,19 @@ fn draw_row_content(
     row_top: i32,
     fg: Rgb565,
 ) {
-    let baseline = row_top + FONT_6X10.baseline as i32 + 2;
+    let baseline = row_top + FONT_2X.baseline as i32;
     let label_is_empty = label.is_empty();
 
     if !label_is_empty {
-        line_text(lcd, label, 4, baseline, fg);
+        // 16 cells a row: a value at the right wins, and the label stops a
+        // cell short of it so long labels never run into it.
+        let cols = (SCREEN_W / FONT_2X.character_size.width as i32) as usize;
+        let room = match value {
+            Some(v) => cols.saturating_sub(v.len() + if arrows { 3 } else { 1 }),
+            None => cols,
+        };
+        // Labels are ASCII, so a byte cut is a character cut.
+        line_text(lcd, label.get(..room).unwrap_or(label), LEFT, baseline, fg);
     }
 
     let Some(value) = value else {
@@ -353,21 +369,11 @@ fn scroll_top(total: usize, selected: usize) -> usize {
     selected.saturating_sub(half).min(total - VISIBLE_ROWS)
 }
 
-fn draw_centered<D>(lcd: &mut D, text: &str, baseline_y: i32)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let width =
-        text.len() as i32 * FONT_6X10.character_size.width as i32;
-    let x = (SCREEN_W - width) / 2;
-    super::font::text(lcd, text, x, baseline_y, &FONT_6X10, super::theme::TITLE_TEXT(), None);
-}
-
-/// Draws `text` in `FONT_6X10` onto `line`, the part of it that falls on the
+/// Draws `text` in `FONT_2X` onto `line`, the part of it that falls on the
 /// line. Same placement as `Text::new(text, (x, baseline))`; reading the font
 /// directly keeps a second copy of the library's text renderer out of flash.
 fn line_text(line: &mut Line, text: &str, x: i32, baseline: i32, fg: Rgb565) {
-    let font = &FONT_6X10;
+    let font = &FONT_2X;
     let w = font.character_size.width as i32;
     let h = font.character_size.height as i32;
     let gy = line.y - (baseline - font.baseline as i32);
@@ -388,12 +394,12 @@ fn line_text(line: &mut Line, text: &str, x: i32, baseline: i32, fg: Rgb565) {
 }
 
 fn draw_value(lcd: &mut Line, text: &str, baseline_y: i32, fg: Rgb565) {
-    let width = text.len() as i32 * FONT_6X10.character_size.width as i32;
+    let width = text.len() as i32 * FONT_2X.character_size.width as i32;
     line_text(lcd, text, SCREEN_W - RIGHT_MARGIN - width, baseline_y, fg);
 }
 
 fn draw_value_left(lcd: &mut Line, text: &str, baseline_y: i32, fg: Rgb565) {
-    line_text(lcd, text, 4, baseline_y, fg);
+    line_text(lcd, text, LEFT, baseline_y, fg);
 }
 
 fn draw_value_with_cursor(
@@ -406,7 +412,7 @@ fn draw_value_with_cursor(
 ) {
     draw_value(lcd, text, baseline_y, fg);
 
-    let char_w = FONT_6X10.character_size.width as i32;
+    let char_w = FONT_2X.character_size.width as i32;
     let width = text.len() as i32 * char_w;
     let x0 = SCREEN_W - RIGHT_MARGIN - width;
 
@@ -422,7 +428,7 @@ fn draw_value_with_cursor_left(
     fg: Rgb565,
 ) {
     draw_value_left(lcd, text, baseline_y, fg);
-    draw_cursor_box(lcd, text, cursor_index, 4, row_top, baseline_y, fg);
+    draw_cursor_box(lcd, text, cursor_index, LEFT, row_top, baseline_y, fg);
 }
 
 fn draw_cursor_box(
@@ -434,7 +440,7 @@ fn draw_cursor_box(
     baseline_y: i32,
     fg: Rgb565,
 ) {
-    let char_w = FONT_6X10.character_size.width as i32;
+    let char_w = FONT_2X.character_size.width as i32;
 
     let ch = text.chars().nth(cursor_index).unwrap_or(' ');
     let cursor_x = x0 + cursor_index as i32 * char_w;
@@ -452,11 +458,11 @@ fn draw_cursor_box(
 
 /// `'^'`/`'v'` glyphs stand in for up/down arrow triangles
 fn draw_editing_value(lcd: &mut Line, text: &str, row_top: i32, fg: Rgb565) {
-    let char_w = FONT_6X10.character_size.width as i32;
+    let char_w = FONT_2X.character_size.width as i32;
     let value_width = text.len() as i32 * char_w;
     let total_width = char_w + ARROW_GAP + value_width + ARROW_GAP + char_w;
     let start_x = SCREEN_W - RIGHT_MARGIN - total_width;
-    let baseline = row_top + FONT_6X10.baseline as i32 + 2;
+    let baseline = row_top + FONT_2X.baseline as i32;
 
     line_text(lcd, "^", start_x, baseline, fg);
     let value_x = start_x + char_w + ARROW_GAP;

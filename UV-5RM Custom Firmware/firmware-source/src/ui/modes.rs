@@ -3,7 +3,7 @@ use super::list::{draw_list, Cache, ListSource};
 use super::{TextBuf, SCREEN_H};
 use crate::app::{self, band_count, band_label, label_str, menu_row, BAND_NAME};
 use super::{put_0, put_dec, Sink};
-use super::font::{FONT_6X10, FONT_9X18};
+use super::font::{FONT_5X8, FONT_10X16};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 
@@ -85,20 +85,23 @@ impl RangeCache {
     }
 }
 
-fn small<D>(lcd: &mut D, s: &str, y: i32, color: Rgb565)
+/// 5x8 text in text-grid row `row`.
+fn small<D>(lcd: &mut D, s: &str, row: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    super::font::text(lcd, s, 4, y, &FONT_6X10, color, None);
+    super::font::text(lcd, s, 0, row * 8 + FONT_5X8.baseline as i32, &FONT_5X8, color, None);
 }
 
-fn field<D>(lcd: &mut D, label: &str, value: &str, y: i32, active: bool)
+/// A label in row `row` and its value in digits beside it (rows `row` and
+/// `row + 1`).
+fn field<D>(lcd: &mut D, label: &str, value: &str, row: i32, active: bool)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let color = if active { ACTIVE() } else { FG() };
-    small(lcd, label, y, color);
-    super::font::text(lcd, value, 52, y + 2, &FONT_9X18, color, None);
+    small(lcd, label, row, color);
+    super::font::digits(lcd, value, 60, row * 8, 1, color, super::theme::BLACK());
 }
 
 pub fn draw_range<D>(lcd: &mut D, app: &mut app::App, cache: &mut RangeCache)
@@ -130,9 +133,10 @@ where
         0,
         SCREEN_H,
     );
-    small(lcd, "CUSTOM RANGE (MHZ)", 12, FG());
+    super::list::draw_title(lcd, "RANGE");
+    super::font::text(lcd, "MHZ", 11 * 5, 8 + FONT_5X8.baseline as i32, &FONT_5X8, DIM(), None);
 
-    for (stage, label, hz, y) in [(0u8, "START", lo, 40), (1u8, "STOP", hi, 66)] {
+    for (stage, label, hz, y) in [(0u8, "START", lo, 3), (1u8, "STOP", hi, 6)] {
         let mut value: TextBuf<8> = TextBuf::new();
         if snap.stage == stage && snap.typed_len > 0 {
             value.write_str(typed.as_str()).ok();
@@ -150,10 +154,10 @@ where
     step.write_str(".").ok();
     put_0(&mut step, (snap.step % 100) as u32, 2);
     step.write_str(" KHZ UP/DN").ok();
-    small(lcd, step.as_str(), 90, FG());
+    small(lcd, step.as_str(), 9, FG());
 
     if snap.err {
-        small(lcd, "BAD RANGE, TRY AGAIN", 106, ALERT());
+        small(lcd, "BAD RANGE, TRY AGAIN", 11, ALERT());
     }
-    small(lcd, "MENU NEXT  EXIT BACK", 120, DIM());
+    small(lcd, "MENU NEXT  EXIT BACK", 15, DIM());
 }

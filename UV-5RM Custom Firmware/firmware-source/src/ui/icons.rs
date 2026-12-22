@@ -19,9 +19,9 @@ pub fn draw_outline<D>(
     target.fill_solid(&Rectangle::new(top_left + Point::new(w - 1, 0), Size::new(1, size.height)), fill).ok();
 }
 
-pub const BATTERY_W: i32 = 22;
-pub const BATTERY_H: i32 = 10;
-const BATTERY_BODY_W: i32 = 20;
+pub const BATTERY_W: i32 = 18;
+pub const BATTERY_H: i32 = 7;
+const BATTERY_BODY_W: i32 = 16;
 const BATTERY_NUB_W: i32 = 2;
 const BATTERY_SEGMENTS: i32 = 4;
 
@@ -42,8 +42,8 @@ pub fn draw_battery<D>(
         shell,
     );
     target.fill_solid(&Rectangle::new(
-        Point::new(x + BATTERY_BODY_W, y + 3),
-        Size::new(BATTERY_NUB_W as u32, 4),
+        Point::new(x + BATTERY_BODY_W, y + 2),
+        Size::new(BATTERY_NUB_W as u32, 3),
     ), shell).ok();
 
     let seg_w = (BATTERY_BODY_W - 4) / BATTERY_SEGMENTS;
@@ -64,7 +64,7 @@ where
         target.fill_solid(&Rectangle::new(Point::new(x + rx, y + ry), Size::new(w, h)), fill).ok();
     };
     rect(1, 0, 5, 1); // shackle
-    rect(0, 1, 1, 3);
-    rect(6, 1, 1, 3);
-    rect(0, 4, 7, 5); // body
+    rect(0, 1, 1, 2);
+    rect(6, 1, 1, 2);
+    rect(0, 3, 7, 4); // body
 }

@@ -139,7 +139,7 @@ fn draw_stack_probe<D>(lcd: &mut D)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    use self::font::FONT_6X10;
+    use self::font::FONT_5X8;
 
     let (used, free) = crate::hal::stackprobe::high_water();
     let mut t: TextBuf<16> = TextBuf::new();
@@ -148,9 +148,9 @@ where
     let _ = t.write_str(" F");
     put_dec(&mut t, free as u32);
 
-    let y = SCREEN_H - 10;
-    clear_strip(lcd, y, 10);
-    font::text(lcd, t.as_str(), 1, y + 8, &FONT_6X10, theme::BRIGHT(), None);
+    let y = SCREEN_H - 8;
+    clear_strip(lcd, y, 8);
+    font::text(lcd, t.as_str(), 0, y + FONT_5X8.baseline as i32, &FONT_5X8, theme::BRIGHT(), None);
 }
 
 #[inline(never)]

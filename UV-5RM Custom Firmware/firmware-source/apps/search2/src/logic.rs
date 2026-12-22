@@ -12,27 +12,21 @@ const KEY_AB: u8 = 17;
 /// The colour scheme, shared with the firmware and the other apps.
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
-const GRAY: u16 = theme::DIM;
 const GREEN: u16 = theme::BRIGHT;
 
-const F6: u8 = 1; // 6x10
-const F9: u8 = 2; // 9x18
 
 const SCREEN_W: i16 = 160;
 
-const TITLE_Y: i16 = 4;
-const FREQ_CLEAR_Y: i16 = 26;
-const FREQ_CLEAR_H: i16 = 22;
-const FREQ_Y: i16 = 30;
-const STATUS_CLEAR_Y: i16 = 58;
-const STATUS_CLEAR_H: i16 = 14;
-const STATUS_Y: i16 = 61;
-const TONE_X: i16 = 90;
-const HINT_Y: i16 = 111;
-const SWITCH_Y: i16 = 99;
+// On the text grid, as QT SCAN: the frequency in rows 3-4, the state in
+// row 6 and the tone at 2x in rows 8-9, key hints in rows 13 and 15.
+const FREQ_ROW: i16 = 3;
+const STATUS_ROW: i16 = 6;
+const TONE_ROW: i16 = 8;
 
 /// QT Scan is the first part of the SEARCH QT package.
 const SEG_QT: u8 = 0;
@@ -367,13 +361,7 @@ fn key(api: &Api, id: u8, kind: u8) -> AppResult {
 
 // ui
 
-fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
-    (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
-}
 
-fn clear_strip(api: &Api, y: i16, h: i16) {
-    (api.fill_rect)(0, y, SCREEN_W as u16, h as u16, BLACK);
-}
 
 fn draw(api: &Api) -> AppResult {
     let st = unsafe { &STATE };
@@ -405,50 +393,36 @@ fn draw(api: &Api) -> AppResult {
 
 fn full_redraw(api: &Api, snap: &Snap) {
     (api.fill_rect)(0, 0, SCREEN_W as u16, 128, BLACK);
+    grid::title(api, b"SEARCH");
     draw_header(api, snap);
     draw_content(api, snap);
-    text(api, 4, SWITCH_Y, b"1 QT SCAN", GRAY, BLACK, F6);
-    text(api, 4, HINT_Y, b"AB BAND  MENU SAVE", GRAY, BLACK, F6);
+    grid::hint(api, 13, b"1 QT SCAN");
+    grid::hint(api, 15, b"AB BAND  MENU SAVE");
 }
 
+/// The band, in the title's second row.
 fn draw_header(api: &Api, snap: &Snap) {
-    clear_strip(api, TITLE_Y, 12);
-    let mut buf = [0u8; 20];
-    let prefix = b"SEARCH ";
-    buf[..prefix.len()].copy_from_slice(prefix);
-    let label = snap.band.label().as_bytes();
-    buf[prefix.len()..prefix.len() + label.len()].copy_from_slice(label);
-    let n = prefix.len() + label.len();
-    text(api, 4, TITLE_Y, &buf[..n], WHITE, BLACK, F6);
+    grid::title_note(api, snap.band.label().as_bytes(), WHITE, 8);
 }
 
 fn draw_content(api: &Api, snap: &Snap) {
-    clear_strip(api, FREQ_CLEAR_Y, FREQ_CLEAR_H);
-    clear_strip(api, STATUS_CLEAR_Y, STATUS_CLEAR_H);
-
-    match snap.phase.status() {
-        Status::Hunting => {
-            text(api, 4, STATUS_Y, b"HUNTING...", WHITE, BLACK, F6);
-        }
-        Status::Listening => {
-            draw_freq(api, snap.found_freq_word);
-            text(api, 4, STATUS_Y, b"LISTEN", WHITE, BLACK, F6);
-        }
-        Status::Found => {
-            draw_freq(api, snap.found_freq_word);
-            text(api, 4, STATUS_Y, b"FOUND", WHITE, BLACK, F6);
-            let mut buf = [0u8; 16];
-            let n = (api.subaudio_format)(snap.tone_index, buf.as_mut_ptr(), 16)
-                as usize;
-            text(api, TONE_X, STATUS_Y, &buf[..n], GREEN, BLACK, F6);
-        }
+    grid::clear_rows(api, FREQ_ROW, 8);
+    let status: &[u8] = match snap.phase.status() {
+        Status::Hunting => b"HUNTING...",
+        Status::Listening => b"LISTEN",
+        Status::Found => b"FOUND",
+    };
+    grid::at(api, 0, STATUS_ROW, status, WHITE, grid::SMALL);
+    if snap.phase.status() != Status::Hunting {
+        let mut buf = [0u8; 12];
+        let n = (api.fmt_freq)(snap.found_freq_word * 10, buf.as_mut_ptr()) as usize;
+        grid::at(api, 0, FREQ_ROW, &buf[..n], WHITE, grid::DIG);
     }
-}
-
-fn draw_freq(api: &Api, found_freq_word: u32) {
-    let mut buf = [0u8; 12];
-    let n = (api.fmt_freq)(found_freq_word * 10, buf.as_mut_ptr()) as usize;
-    text(api, 4, FREQ_Y, &buf[..n], WHITE, BLACK, F9);
+    if snap.phase.status() == Status::Found {
+        let mut buf = [0u8; 16];
+        let n = (api.subaudio_format)(snap.tone_index, buf.as_mut_ptr(), 16) as usize;
+        grid::at(api, 0, TONE_ROW, &buf[..n], GREEN, grid::BIG);
+    }
 }
 
 // Read-only views for the PC simulator; not part of the radio build.

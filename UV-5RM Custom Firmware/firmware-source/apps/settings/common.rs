@@ -16,7 +16,7 @@ pub const KEY_DOWN: u8 = 15;
 
 pub const SETTINGS_BYTES: usize = 168;
 pub const SIDE_CFG_BYTES: usize = 17;
-pub const VISIBLE_ROWS: usize = 8;
+pub const VISIBLE_ROWS: usize = 7;
 
 pub const RIT_STEP_HZ: i32 = 10;
 pub const BATTERY_CAL_REFERENCE_CV: u32 = 760;

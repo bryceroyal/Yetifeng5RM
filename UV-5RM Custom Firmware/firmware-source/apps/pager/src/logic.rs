@@ -136,6 +136,8 @@ const KEY_DOWN: u8 = 15;
 
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 #[path = "../../../rx_meter.rs"]
 mod rx_meter;
 
@@ -145,30 +147,29 @@ const BRIGHT: u16 = theme::BRIGHT;
 const DIM: u16 = theme::DIM;
 const LINE: u16 = theme::LINE;
 const ALERT: u16 = theme::ALERT;
-const TITLE_BG: u16 = theme::TITLE_BG;
-const TITLE_FG: u16 = theme::TITLE_TEXT;
 const SELECT_BG: u16 = theme::SELECT_BG;
 const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 
 const F5: u8 = 0; // 5x8
-const F6: u8 = 1; // 6x10
 const SCREEN_W: i16 = 160;
 const SCREEN_H: i16 = 128;
 const MARGIN: i16 = rx_meter::MARGIN as i16;
 
 // Title row: PAGER on the left, MON in the middle, baud, sync and AUTO on
 // the right. Under it the frequency, with the counters to its right.
-const TITLE_H: i16 = 14;
-const MON_X: i16 = 54;
-const INFO_Y: i16 = 18;
-const LIST_Y: i16 = 29;
-const ROW_H: i16 = 9;
-const LIST_ROWS: usize = 7;
+// On the text grid: the title in rows 0-1 (MON and the settings in row 1),
+// the frequency and counters in row 2, pages in rows 3-11, hints in row 12
+// above the meter.
+const MON_X: i16 = 11 * grid::CW;
+const INFO_Y: i16 = 2 * grid::RH;
+const LIST_Y: i16 = 3 * grid::RH;
+const ROW_H: i16 = grid::RH;
+const LIST_ROWS: usize = 9;
 /// Counters show up to this; key 5 resets them.
 const COUNT_CAP: u16 = 999;
-const HINT_Y: i16 = 95;
-const LIST_COLS: usize = 30;
-const VIEW_COLS: usize = 26;
+const HINT_Y: i16 = 12 * grid::RH;
+const LIST_COLS: usize = 32;
+const VIEW_COLS: usize = 32;
 
 // Chip registers, as TEXT uses them.
 const R_INT: u8 = 0x02;
@@ -1097,18 +1098,12 @@ fn msg(s: &State, i: u8) -> &Msg {
     &s.msgs[at]
 }
 
-fn title(api: &Api, t: &[u8]) {
-    (api.fill_rect)(0, 0, SCREEN_W as u16, TITLE_H as u16, TITLE_BG);
-    let w = t.len() as i16 * 6;
-    text(api, (SCREEN_W - w) / 2, 2, t, TITLE_FG, TITLE_BG, F6);
-}
-
-/// The title row: PAGER, MON, then baud, sync, width and AUTO/LOCK.
+/// The title row: PAGER at 2x; MON, then baud, sync, width, squelch and
+/// AUTO/LOCK in its second row.
 fn draw_title(api: &Api, s: &State) {
-    (api.fill_rect)(0, 0, SCREEN_W as u16, TITLE_H as u16, TITLE_BG);
-    text(api, 4, 2, b"PAGER", TITLE_FG, TITLE_BG, F6);
+    grid::title(api, b"PAGER");
     if s.monitor {
-        text(api, MON_X, 3, b"MON", ALERT, TITLE_BG, F5);
+        grid::text(api, MON_X, grid::RH, b"MON", ALERT, BLACK, F5);
     }
     let mut b = Buf::new();
     b.s(BAUDS[s.baud as usize].1).s(b" S").u(api, s.sync_mode as u32 + 1);
@@ -1117,12 +1112,13 @@ fn draw_title(api: &Api, s: &State) {
     if s.auto {
         b.s(if s.locked { b" LOCK" } else { b" AUTO" });
     }
-    text(api, SCREEN_W - 4 - b.n as i16 * 5, 3, b.get(), TITLE_FG, TITLE_BG, F5);
+    grid::right(api, 1, b.get(), TEXT, F5);
+    grid::rule(api);
 }
 
 /// The frequency, and the counters right-aligned beside it.
 fn draw_info(api: &Api, s: &State) {
-    clear(api, INFO_Y, 9);
+    clear(api, INFO_Y, ROW_H);
     let mut b = Buf::new();
     let mhz = s.hz / 1_000_000;
     let frac = s.hz % 1_000_000 / 100;
@@ -1134,7 +1130,7 @@ fn draw_info(api: &Api, s: &State) {
         v /= 10;
     }
     b.s(&f);
-    text(api, MARGIN, INFO_Y, b.get(), TEXT, BLACK, F5);
+    text(api, 0, INFO_Y, b.get(), TEXT, BLACK, F5);
     // Right to left, label dim and count bright, 2 px between groups.
     let groups: [(&[u8], u16); 4] = [
         (b"SY", s.n_sync),
@@ -1142,7 +1138,7 @@ fn draw_info(api: &Api, s: &State) {
         (b"OK", s.n_ok),
         (b"FX", s.n_fixed),
     ];
-    let mut x = SCREEN_W - MARGIN;
+    let mut x = SCREEN_W;
     for &(label, n) in groups.iter().rev() {
         let mut d = Buf::new();
         d.u(api, n.min(COUNT_CAP) as u32);
@@ -1157,7 +1153,7 @@ fn draw_info(api: &Api, s: &State) {
 fn draw_list(api: &Api, s: &State) {
     clear(api, LIST_Y, LIST_ROWS as i16 * ROW_H);
     if s.count == 0 {
-        text(api, MARGIN, LIST_Y + 2, b"NO PAGES YET", DIM, BLACK, F5);
+        text(api, 0, LIST_Y, b"NO PAGES YET", DIM, BLACK, F5);
         return;
     }
     let top = if (s.sel as usize) < LIST_ROWS { 0 } else { s.sel as usize + 1 - LIST_ROWS };
@@ -1185,7 +1181,7 @@ fn draw_list(api: &Api, s: &State) {
         } else {
             b.s(&m.text[..(m.len as usize).min(rest)]);
         }
-        text(api, MARGIN, y + 1, b.get(), if sel { fg } else if m.damaged { DIM } else { fg }, bg, F5);
+        text(api, 0, y, b.get(), if sel { fg } else if m.damaged { DIM } else { fg }, bg, F5);
     }
 }
 
@@ -1198,21 +1194,23 @@ fn draw_view(api: &Api, s: &State) {
     if m.func == 4 {
         b.s(b" TXT");
     }
-    title(api, b.get());
-    let mut y = TITLE_H + 4;
+    grid::title(api, b.get());
+    let mut y = 3 * grid::RH;
     if m.damaged {
-        text(api, MARGIN, y, b"SOME CODEWORDS DAMAGED", ALERT, BLACK, F5);
-        y += 10;
+        text(api, 0, 2 * grid::RH, b"SOME CODEWORDS DAMAGED", ALERT, BLACK, F5);
     }
     let t = &m.text[..m.len as usize];
     if t.is_empty() {
-        text(api, MARGIN, y, b"TONE ONLY", BRIGHT, BLACK, F6);
+        text(api, 0, y, b"TONE ONLY", BRIGHT, BLACK, grid::BIG);
     }
     for line in t.chunks(VIEW_COLS) {
-        text(api, MARGIN, y, line, BRIGHT, BLACK, F6);
-        y += 11;
+        if y >= 15 * grid::RH {
+            break;
+        }
+        text(api, 0, y, line, BRIGHT, BLACK, F5);
+        y += grid::RH;
     }
-    text(api, MARGIN, SCREEN_H - 12, b"EXIT BACK", DIM, BLACK, F6);
+    grid::hint(api, 15, b"EXIT BACK");
 }
 
 fn draw(api: &Api) -> AppResult {
@@ -1227,7 +1225,7 @@ fn draw(api: &Api) -> AppResult {
     if s.redraw_all {
         s.redraw_all = false;
         clear(api, 0, SCREEN_H);
-        text(api, MARGIN, HINT_Y, b"1BAUD 2SYNC 3W/N #SQL 0MON", DIM, BLACK, F5);
+        text(api, 0, HINT_Y, b"1BAUD 2SYNC 3W/N #SQL 0MON 5CLR", DIM, BLACK, F5);
         (api.fill_rect)(MARGIN, rx_meter::RULE_Y as i16, (SCREEN_W - 2 * MARGIN) as u16, 1, LINE);
         s.meter.drawn = false;
         s.redraw_info = true;

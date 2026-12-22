@@ -126,30 +126,31 @@ const NO_KEY: u8 = 0xFF;
 /// The colour scheme, shared with the firmware and the other apps.
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
 const GRAY: u16 = theme::DIM;
 const GREEN: u16 = theme::BRIGHT;
-const HEADER: u16 = theme::TITLE_BG;
 const DIVIDER: u16 = theme::LINE;
-/// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = theme::TITLE_TEXT;
 const HILITE: u16 = theme::SELECT_BG;
 const HILITE_TEXT: u16 = theme::SELECT_TEXT;
 const AMBER: u16 = theme::BRIGHT;
 
 const F5: u8 = 0; // 5x8
-const F6: u8 = 1; // 6x10
 const SCREEN_W: u16 = 160;
-const COLS: usize = 26;
+/// Characters on a row of 5x8 text.
+const COLS: usize = 32;
 
-const TITLE_Y: i16 = 0;
-const KEYS_Y: i16 = 13;
-const MSG_Y: i16 = 30;
-const MSG_ROWS: usize = 6;
-const COMP_Y: i16 = 97;
-const HINT_Y: i16 = 119;
+// On the text grid: the title in rows 0-1, the key letters in rows 2-3 (or
+// the quick messages from row 2), messages in rows 4-10, the typing box in
+// rows 12-13 under a rule, hints in row 15.
+const KEYS_Y: i16 = 2 * grid::RH;
+const MSG_Y: i16 = 4 * grid::RH;
+const MSG_ROWS: usize = 7;
+const COMP_Y: i16 = 12 * grid::RH;
+const HINT_Y: i16 = 15 * grid::RH;
 
 // Chip registers.
 const R_INT: u8 = 0x02;
@@ -302,7 +303,7 @@ const QUICK_DEFAULTS: [&[u8]; QUICK_COUNT as usize] = [
 ];
 const LIST_ROW: i16 = 8;
 /// What fits on a row after the number, in the small font.
-const LIST_CHARS: usize = 29;
+const LIST_CHARS: usize = 30;
 
 const LOCKED: &[u8] = b"KEYS LOCKED: HOLD * TO UNLOCK";
 
@@ -1276,15 +1277,15 @@ fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
     (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
 }
 
+/// "TEXT", with the frequency and power in the title's second row.
 fn draw_title(api: &Api, s: &State) {
-    (api.fill_rect)(0, TITLE_Y, SCREEN_W, 12, HEADER);
+    grid::title(api, b"TEXT");
     let mut l = Line::new();
-    l.push(b"TEXT ");
     let mut f = [0u8; 12];
     let n = (api.fmt_freq)(s.hz, f.as_mut_ptr()) as usize;
     l.push(&f[..n]);
     l.push(if s.high_power { b" HIGH" } else { b" LOW" });
-    text(api, 4, TITLE_Y + 1, l.as_slice(), TITLE_FG, HEADER, F6);
+    grid::title_note(api, l.as_slice(), WHITE, 16);
 }
 
 fn slot_back(s: &State, back: u16) -> u16 {
@@ -1296,9 +1297,9 @@ fn rows_for(len: u8) -> usize {
 }
 
 fn draw_msgs(api: &Api, s: &State) {
-    (api.fill_rect)(0, MSG_Y, SCREEN_W, MSG_ROWS as u16 * 10, BLACK);
+    (api.fill_rect)(0, MSG_Y, SCREEN_W, MSG_ROWS as u16 * grid::RH as u16, BLACK);
     if s.log_count == 0 {
-        text(api, 4, MSG_Y, b"NO MESSAGES YET", GRAY, BLACK, F6);
+        text(api, 0, MSG_Y, b"NO MESSAGES YET", GRAY, BLACK, F5);
         return;
     }
     // Fit as many messages as possible, ending at the one scrolled to.
@@ -1332,15 +1333,15 @@ fn draw_msgs(api: &Api, s: &State) {
         let len = (rec[3] as usize).min(MAX_LEN);
         for &c in &rec[REC_HEAD..REC_HEAD + len] {
             if col == COLS {
-                text(api, 2, y, &row, color, BLACK, F6);
-                y += 10;
+                text(api, 0, y, &row, color, BLACK, F5);
+                y += grid::RH;
                 col = 0;
             }
             row[col] = c;
             col += 1;
         }
-        text(api, 2, y, &row[..col], color, BLACK, F6);
-        y += 10;
+        text(api, 0, y, &row[..col], color, BLACK, F5);
+        y += grid::RH;
     }
 }
 
@@ -1358,13 +1359,14 @@ fn draw_list(api: &Api, s: &State) {
         let y = KEYS_Y + i as i16 * LIST_ROW;
         let bg = if i == s.pick { HILITE } else { BLACK };
         (api.fill_rect)(0, y, SCREEN_W, LIST_ROW as u16, bg);
-        text(api, 2, y, l.as_slice(), if bg == HILITE { HILITE_TEXT } else { WHITE }, bg, F5);
+        text(api, 0, y, l.as_slice(), if bg == HILITE { HILITE_TEXT } else { WHITE }, bg, F5);
     }
 }
 
 fn draw_comp(api: &Api, s: &State) {
-    (api.fill_rect)(0, COMP_Y, SCREEN_W, 21, BLACK);
-    (api.fill_rect)(0, COMP_Y, SCREEN_W, 1, DIVIDER);
+    (api.fill_rect)(0, COMP_Y - 1, SCREEN_W, 3 * grid::RH as u16 + 1, BLACK);
+    // The rule above the box, on row 11's last pixel line.
+    (api.fill_rect)(0, COMP_Y - 1, SCREEN_W, 1, DIVIDER);
     let mut q = [0u8; MAX_LEN];
     let (t, n) = if s.picking {
         let n = quick(api, s.pick, &mut q);
@@ -1373,28 +1375,28 @@ fn draw_comp(api: &Api, s: &State) {
         (&s.comp, s.comp_len as usize)
     };
     for (row, chunk) in t[..n].chunks(COLS).enumerate() {
-        text(api, 2, COMP_Y + 2 + row as i16 * 10, chunk, WHITE, BLACK, F6);
+        text(api, 0, COMP_Y + row as i16 * grid::RH, chunk, WHITE, BLACK, F5);
     }
     if s.picking {
         return;
     }
-    let at = |i: usize| (2 + (i % COLS) as i16 * 6, COMP_Y + 2 + (i / COLS) as i16 * 10);
+    let at = |i: usize| ((i % COLS) as i16 * grid::CW, COMP_Y + (i / COLS) as i16 * grid::RH);
     if s.tap_key != NO_KEY && n > 0 {
         let (x, y) = at(n - 1);
-        text(api, x, y, &s.comp[n - 1..n], HILITE_TEXT, HILITE, F6);
+        text(api, x, y, &s.comp[n - 1..n], HILITE_TEXT, HILITE, F5);
     }
     if n < MAX_LEN {
         let (x, y) = at(n);
-        text(api, x, y, b"_", GRAY, BLACK, F6);
+        text(api, x, y, b"_", GRAY, BLACK, F5);
     }
 }
 
 fn draw_hint(api: &Api, s: &State) {
-    (api.fill_rect)(0, HINT_Y, SCREEN_W, 9, BLACK);
+    (api.fill_rect)(0, HINT_Y, SCREEN_W, grid::RH as u16, BLACK);
     if let Some(n) = s.notice {
-        text(api, 2, HINT_Y, n, AMBER, BLACK, F5);
+        text(api, 0, HINT_Y, n, AMBER, BLACK, F5);
     } else if s.locked {
-        text(api, 2, HINT_Y, LOCKED, AMBER, BLACK, F5);
+        text(api, 0, HINT_Y, LOCKED, AMBER, BLACK, F5);
     } else if s.pending {
         let mut l = Line::new();
         l.push(b"TRY ");
@@ -1402,11 +1404,11 @@ fn draw_hint(api: &Api, s: &State) {
         l.push(b" OF ");
         l.num(MAX_TRIES as u32);
         l.push(b"  EXIT STOPS");
-        text(api, 2, HINT_Y, l.as_slice(), AMBER, BLACK, F5);
+        text(api, 0, HINT_Y, l.as_slice(), AMBER, BLACK, F5);
     } else if s.picking {
-        text(api, 2, HINT_Y, b"MENU SEND  # EDIT  EXIT BACK", GRAY, BLACK, F5);
+        text(api, 0, HINT_Y, b"MENU SEND  # EDIT  EXIT BACK", GRAY, BLACK, F5);
     } else {
-        text(api, 2, HINT_Y, b"MENU SEND EXIT DEL VFO/MR QUICK", GRAY, BLACK, F5);
+        text(api, 0, HINT_Y, b"MENU SEND EXIT DEL VFO/MR QUICK", GRAY, BLACK, F5);
     }
 }
 
@@ -1416,8 +1418,8 @@ fn draw(api: &Api) -> AppResult {
         (api.fill_rect)(0, 0, SCREEN_W, 128, BLACK);
         draw_title(api, s);
         if !s.picking {
-            text(api, 2, KEYS_Y, b"1.,? 2ABC 3DEF 4GHI 5JKL", GRAY, BLACK, F5);
-            text(api, 2, KEYS_Y + 8, b"6MNO 7PQRS 8TUV 9WXYZ 0SP", GRAY, BLACK, F5);
+            text(api, 0, KEYS_Y, b"1.,? 2ABC 3DEF 4GHI 5JKL", GRAY, BLACK, F5);
+            text(api, 0, KEYS_Y + 8, b"6MNO 7PQRS 8TUV 9WXYZ 0SP", GRAY, BLACK, F5);
         }
         s.redraw_msgs = true;
         s.redraw_comp = true;

@@ -35,11 +35,13 @@ const YELLOW: u16 = theme::BRIGHT;
 const COLS: usize = 160;
 const SCREEN_H: u16 = 128;
 const HEADER_Y: i16 = 0;
-const GRAPH_TOP: i16 = 9;
+// On the text grid: the range in row 0, the graph in rows 1-7, the list
+// in rows 8-12 (8 high), status and hints in rows 14 and 15.
+const GRAPH_TOP: i16 = 8;
 const GRAPH_BOTTOM: i16 = 62;
 const CURSOR_Y: i16 = 63;
-const LIST_Y: i16 = 66;
-const ROW_H: i16 = 9;
+const LIST_Y: i16 = 64;
+const ROW_H: i16 = 8;
 const LIST_ROWS: usize = 5;
 const STATUS_Y: i16 = 112;
 const HINT_Y: i16 = 120;
@@ -720,7 +722,7 @@ fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
 
 fn line(api: &Api, y: i16, s: &[u8], fg: u16, bg: u16) {
     (api.fill_rect)(0, y, COLS as u16, 8, bg);
-    text(api, 1, y, s, fg, bg, F5);
+    text(api, 0, y, s, fg, bg, F5);
 }
 
 fn raw_to_y(raw: u8, base: u8) -> i16 {
@@ -769,7 +771,7 @@ fn draw_list(api: &Api, st: &mut State) {
         if i >= st.n_hits {
             (api.fill_rect)(0, y, COLS as u16, ROW_H as u16, BLACK);
             if slot == 0 {
-                text(api, 1, y, b"NO SIGNALS YET", GRAY, BLACK, F5);
+                text(api, 0, y, b"NO SIGNALS YET", GRAY, BLACK, F5);
             }
             continue;
         }
@@ -782,7 +784,7 @@ fn draw_list(api: &Api, st: &mut State) {
         b.s(b"DBM X");
         b.u(api, h.count as u32);
         (api.fill_rect)(0, y, COLS as u16, ROW_H as u16, bg);
-        text(api, 1, y, b.as_slice(), if bg == SELECT_BG { SELECT_TEXT } else { WHITE }, bg, F5);
+        text(api, 0, y, b.as_slice(), if bg == SELECT_BG { SELECT_TEXT } else { WHITE }, bg, F5);
     }
 }
 
@@ -800,9 +802,10 @@ fn draw_status(api: &Api, st: &mut State) {
     match st.view {
         View::Input(stage) => {
             (api.fill_rect)(0, BOTTOM_Y, COLS as u16, (HINT_Y - BOTTOM_Y) as u16, BLACK);
-            text(api, 1, BOTTOM_Y + 6, if stage == 0 { b"START" } else { b"STOP" }, YELLOW, BLACK, F5);
-            let right = (api.entry_draw)(&st.input, 34, BOTTOM_Y + 1, 2, 0, YELLOW, BLACK);
-            text(api, right + 3, BOTTOM_Y + 9, b"MHZ", GRAY, BLACK, F5);
+            // "START" or "STOP", the typed frequency in 10x16 digits, "MHZ".
+            text(api, 0, BOTTOM_Y + ROW_H, if stage == 0 { b"START" } else { b"STOP" }, YELLOW, BLACK, F5);
+            let right = (api.entry_draw)(&st.input, 30, BOTTOM_Y, 2, 0, YELLOW, BLACK);
+            text(api, right + 5, BOTTOM_Y + ROW_H, b"MHZ", GRAY, BLACK, F5);
             line(api, HINT_Y, b"MENU NEXT  EXIT BACK", GRAY, BLACK);
             return;
         }

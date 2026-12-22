@@ -13,20 +13,17 @@ const KEY_DOWN: u8 = 15;
 /// The colour scheme, shared with the firmware and the other apps.
 #[path = "../../../theme.rs"]
 mod theme;
+#[path = "../../../grid.rs"]
+mod grid;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
 const GRAY: u16 = theme::DIM;
-const TITLE_BG: u16 = theme::TITLE_BG;
-/// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = theme::TITLE_TEXT;
 const SELECT_BG: u16 = theme::SELECT_BG;
 const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 const YELLOW: u16 = theme::BRIGHT;
 
 const F5: u8 = 0;
-const F6: u8 = 1;
-const F9: u8 = 2;
 
 const SCREEN_W: i16 = 160;
 const SCREEN_H: u16 = 128;
@@ -614,12 +611,13 @@ fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
     (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
 }
 
-fn line(api: &Api, y: i16, h: u16, s: &[u8], fg: u16, bg: u16, font: u8) {
-    (api.fill_rect)(0, y, SCREEN_W as u16, h, bg);
-    text(api, 4, y + 1, s, fg, bg, font);
+/// A whole text-grid row of 5x8 text over `bg`.
+fn line(api: &Api, row: i16, s: &[u8], fg: u16, bg: u16) {
+    (api.fill_rect)(0, row * grid::RH, SCREEN_W as u16, grid::RH as u16, bg);
+    text(api, 0, row * grid::RH, s, fg, bg, F5);
 }
 
-fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
+fn draw_cand(api: &Api, st: &State, i: usize, row: i16) {
     let c = &st.cands[i];
     let bg = if i == st.selected && st.n_cands > 1 {
         SELECT_BG
@@ -634,7 +632,7 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
     a.u(api, c.offset_khz.unsigned_abs());
     a.ch(b'K');
     let sel = bg == SELECT_BG;
-    line(api, y, 12, a.as_slice(), if sel { SELECT_TEXT } else { WHITE }, bg, F6);
+    line(api, row, a.as_slice(), if sel { SELECT_TEXT } else { WHITE }, bg);
 
     let mut b = Buf::new();
     b.s(b"SEEN ");
@@ -669,7 +667,7 @@ fn draw_cand(api: &Api, st: &State, i: usize, y: i16) {
     } else {
         WHITE
     };
-    line(api, y + 12, 12, b.as_slice(), fg, bg, F6);
+    line(api, row + 1, b.as_slice(), fg, bg);
 }
 
 fn draw(api: &Api) -> AppResult {
@@ -679,11 +677,12 @@ fn draw(api: &Api) -> AppResult {
     }
     if st.full {
         (api.fill_rect)(0, 0, SCREEN_W as u16, SCREEN_H, BLACK);
-        line(api, 0, 13, b"REPEATER FINDER", TITLE_FG, TITLE_BG, F6);
+        grid::title(api, b"RPT FINDER");
+        // The repeater's output: "OUT" and the frequency in 10x16 digits.
         let mut out = Buf::new();
         out.freq(api, st.out_hz);
-        text(api, 4, 15, b"OUT", GRAY, BLACK, F5);
-        text(api, 24, 15, out.as_slice(), WHITE, BLACK, F9);
+        grid::at(api, 0, 2, b"OUT", GRAY, grid::SMALL);
+        grid::at(api, 4, 2, out.as_slice(), WHITE, grid::DIG);
         st.full = false;
     }
 
@@ -706,14 +705,15 @@ fn draw(api: &Api) -> AppResult {
             }
         }
     }
-    line(api, 36, 12, status.as_slice(), YELLOW, BLACK, F6);
+    line(api, 5, status.as_slice(), YELLOW, BLACK);
 
+    // Candidates: two rows each, from row 7, a row apart.
     for i in 0..MAX_CANDS {
-        let y = 50 + i as i16 * 26;
+        let row = 7 + i as i16 * 3;
         if i < st.n_cands {
-            draw_cand(api, st, i, y);
+            draw_cand(api, st, i, row);
         } else {
-            (api.fill_rect)(0, y, SCREEN_W as u16, 24, BLACK);
+            grid::clear_rows(api, row, 2);
         }
     }
 
@@ -733,7 +733,7 @@ fn draw(api: &Api) -> AppResult {
         _ if st.phase == Phase::NoPlan => hint.s(b"TUNE A REPEATER  EXIT"),
         _ => hint.s(b"MENU SAVE  EXIT"),
     }
-    line(api, 110, 12, hint.as_slice(), GRAY, BLACK, F6);
+    line(api, 15, hint.as_slice(), GRAY, BLACK);
     st.dirty = false;
     AppResult::Continue
 }

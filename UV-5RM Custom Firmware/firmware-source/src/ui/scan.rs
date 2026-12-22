@@ -1,26 +1,27 @@
-use super::standby::draw_frequency;
+use super::standby::{draw_freq, mod_label};
 use super::{clear_strip, TextBuf, SCREEN_H};
 use crate::app;
 use super::{put_0, put_dec, Sink};
-use super::font::{FONT_6X10, FONT_9X18};
+use super::font::{FONT_5X8, FONT_10X16};
 use crate::device::radio::{Modulation, SubAudio};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::theme::{BLACK, BRIGHT, DIM, LINE, TEXT, TITLE_BG, TITLE_TEXT};
+use super::theme::{BLACK, BRIGHT, DIM, LINE, TEXT};
 
-/// Baseline of text in the title bar, as list::draw_title places it.
-const TITLE_BASE: i32 = 10;
-
-// Below the title bar: band and channel, the channel's name, then the
-// frequency and the key hint, with the receive meter at the bottom exactly as
-// on the main screen.
-const HEADER_Y: i32 = 14;
-const HEADER_H: i32 = 34;
-/// The selected side's 12x24 7-segment size, as on the main screen.
-const FREQ_SCALE: i32 = 3;
-const FREQ_BASE: i32 = 54 + 8 * FREQ_SCALE;
+// On the 5x8 text grid (rows of 8): the title in rows 0-1, the band and
+// channel number in row 2, the name (2x) in rows 4-5 with the frequency (1x)
+// in rows 7-8, or a VFO frequency (2x) in rows 4-7; the tone in row 9, the
+// key hint in row 11, and the receive meter at the bottom as on the main
+// screen.
+const CW: i32 = 5;
+const RH: i32 = 8;
+const BODY_Y: i32 = 2 * RH;
+const BODY_H: i32 = 8 * RH;
+const NAME_Y: i32 = 4 * RH;
+const TONE_Y: i32 = 9 * RH;
+const B5: i32 = FONT_5X8.baseline as i32;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Snapshot {
@@ -73,13 +74,17 @@ where
     }
     if cache.snap != Some(snap) && (first || now.wrapping_sub(cache.drawn_at) >= REDRAW_TICKS) {
         if first || cache.snap.map(|p| p.channel_mode) != Some(snap.channel_mode) {
-            // VFO and channel mode lay the header out differently.
-            clear_strip(lcd, HEADER_Y, HEADER_H);
-            super::font::text(lcd, app.chan_mode_name(), 6, 28, &FONT_6X10, DIM(), None);
+            // VFO and channel mode lay the body out differently.
+            clear_strip(lcd, BODY_Y, BODY_H);
+            super::font::text(lcd, app.chan_mode_name(), 0, BODY_Y + B5, &FONT_5X8, DIM(), None);
         }
         draw_channel(lcd, app);
-        draw_frequency(lcd, snap.freq_hz, FREQ_BASE, BRIGHT(), BLACK(), FREQ_SCALE);
-        super::standby::draw_mode_tuck(lcd, snap.modulation, FREQ_BASE, FREQ_SCALE, DIM(), BLACK());
+        let m = Some(mod_label(snap.modulation));
+        if snap.channel_mode {
+            draw_freq(lcd, snap.freq_hz, NAME_Y + 3 * RH, false, m, TEXT(), BLACK());
+        } else {
+            draw_freq(lcd, snap.freq_hz, NAME_Y, true, m, BRIGHT(), BLACK());
+        }
         draw_tone(lcd, snap.tone);
         cache.snap = Some(snap);
         cache.drawn_at = now;
@@ -94,13 +99,15 @@ where
         while t.as_str().len() < 4 {
             t.write_str(" ").ok();
         }
-        super::font::text(lcd, t.as_str(), 4, TITLE_BASE, &FONT_6X10, TITLE_TEXT(), Some(TITLE_BG()));
+        super::font::text(lcd, t.as_str(), 9 * CW, RH + B5, &FONT_5X8, DIM(), Some(BLACK()));
         let mut r: TextBuf<8> = TextBuf::new();
         let n = rate.0 as u32;
         r.write_str(if n < 10 { "  " } else if n < 100 { " " } else { "" }).ok();
         put_dec(&mut r, n);
         r.write_str("/S").ok();
-        super::font::text(lcd, r.as_str(), 126, TITLE_BASE, &FONT_6X10, TITLE_TEXT(), Some(TITLE_BG()));
+        super::font::text(lcd, r.as_str(), 160 - 5 * CW, RH + B5, &FONT_5X8, TEXT(), Some(BLACK()));
+        // The text cells cover the title's rule; put it back.
+        lcd.fill_solid(&Rectangle::new(Point::new(0, 2 * RH - 1), Size::new(160, 1)), LINE()).ok();
         cache.rate = Some(rate);
     }
 
@@ -116,25 +123,24 @@ where
 {
     let _ = app;
     clear_strip(lcd, 0, SCREEN_H);
-    super::list::draw_title(lcd, "SCAN");
-    super::font::text(lcd, "UP/DN DIR  VFO SPEED", 6, 98, &FONT_6X10, DIM(), None);
+    super::font::text(lcd, "SCAN", 0, FONT_10X16.baseline as i32, &FONT_10X16, BRIGHT(), None);
+    lcd.fill_solid(&Rectangle::new(Point::new(0, 2 * RH - 1), Size::new(160, 1)), LINE()).ok();
+    super::font::text(lcd, "UP/DN DIR  VFO SPEED", 0, 11 * RH + B5, &FONT_5X8, DIM(), None);
     let m = super::rx_meter::MARGIN;
     lcd.fill_solid(&Rectangle::new(Point::new(m, super::rx_meter::RULE_Y), Size::new((160 - 2 * m) as u32, 1)), LINE()).ok();
 }
 
-/// The channel's tone left of the frequency, the kind over the value:
-/// "PL" / "100.0" or "DCS" / "D023N" (the receive tone, else the transmit
-/// one); blank with none.
+/// The channel's tone, "PL 100.0" or "DCS D023N" (the receive tone, else
+/// the transmit one); blank with none.
 fn draw_tone<D>(lcd: &mut D, tone: SubAudio)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let mut val: TextBuf<8> = TextBuf::new();
     let kind = super::standby::put_tone(&mut val, tone);
-    let top = FREQ_BASE - 8 * FREQ_SCALE;
-    lcd.fill_solid(&Rectangle::new(Point::new(6, top), Size::new(30, 24)), BLACK()).ok();
-    super::font::text(lcd, kind, 6, top + 9, &FONT_6X10, DIM(), None);
-    super::font::text(lcd, val.as_str(), 6, top + 21, &FONT_6X10, TEXT(), None);
+    lcd.fill_solid(&Rectangle::new(Point::new(0, TONE_Y), Size::new(160, RH as u32)), BLACK()).ok();
+    let x = super::font::text(lcd, kind, 0, TONE_Y + B5, &FONT_5X8, DIM(), None);
+    super::font::text(lcd, val.as_str(), x + CW, TONE_Y + B5, &FONT_5X8, TEXT(), None);
 }
 
 /// The channel number and name, drawn over the old ones (padded so a
@@ -147,15 +153,15 @@ where
         let mut ch: TextBuf<8> = TextBuf::new();
         ch.write_str("CH ").ok();
         put_0(&mut ch, (app.watching_channel_num() + 1) as u32, 3);
-        let x = 154 - ch.as_str().len() as i32 * 6;
-        super::font::text(lcd, ch.as_str(), x, 28, &FONT_6X10, TEXT(), Some(BLACK()));
+        let x = 160 - ch.as_str().len() as i32 * CW;
+        super::font::text(lcd, ch.as_str(), x, BODY_Y + B5, &FONT_5X8, TEXT(), Some(BLACK()));
         let mut name: TextBuf<16> = TextBuf::new();
         name.write_str(app.side_name_str(app.watching_index())).ok();
-        while name.as_str().len() < 12 {
+        while name.as_str().len() < 16 {
             name.write_str(" ").ok();
         }
-        super::font::text(lcd, name.as_str(), 6, 46, &FONT_9X18, TEXT(), Some(BLACK()));
+        super::font::text(lcd, name.as_str(), 0, NAME_Y + FONT_10X16.baseline as i32, &FONT_10X16, BRIGHT(), Some(BLACK()));
     } else {
-        super::font::text(lcd, "VFO", 136, 28, &FONT_6X10, TEXT(), None);
+        super::font::text(lcd, "VFO", 160 - 3 * CW, BODY_Y + B5, &FONT_5X8, TEXT(), None);
     }
 }

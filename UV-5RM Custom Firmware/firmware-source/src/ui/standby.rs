@@ -2,7 +2,7 @@ use super::{icons, TextBuf, SCREEN_H, SCREEN_W};
 use crate::app::{self, ChannelDisplayMode};
 use crate::device::radio::{Modulation, Power, SubAudio};
 use super::{put_0, put_dec, put_num, Sink};
-use super::font::{Font as MonoFont, FONT_5X8, FONT_6X10, FONT_9X18};
+use super::font::{Font as MonoFont, FONT_5X8, FONT_10X16};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -24,40 +24,36 @@ use theme::GRAY as GRAY;
 use theme::DIM as DIM;
 use theme::LINE as HAIR;
 use theme::SECOND as SLAVE;
-// The selected side is drawn inverted.
-use theme::SELECT_TEXT as INK;
-
-/// Background and text colour for side `i`.
-fn side_colors(app: &app::App, i: usize) -> (Rgb565, Option<Rgb565>) {
-    if i == app.master_index() {
-        (theme::SELECT_BG(), Some(INK()))
-    } else {
-        (BG(), None)
-    }
-}
-
+/// The text grid: 5x8 cells, 32 across and 16 down.
+const CW: i32 = 5;
+const RH: i32 = 8;
 const MARGIN: i32 = 6;
-const RIGHT_MARGIN: i32 = 6;
-const STRIPE_W: i32 = 3;
+const RIGHT_MARGIN: i32 = 0;
 
-const STATUS_HEIGHT: i32 = 12;
-// The selected side's band is tall, the other side's compact; see `layout`.
-const ROW1_H: i32 = 12;
-const BAND_BIG: i32 = 60;
-const BAND_SMALL: i32 = 32;
-const BAND_TOP0: i32 = STATUS_HEIGHT + 1;
+/// Row 0: the status line.
+const STATUS_HEIGHT: i32 = RH;
+// The selected side's band is 10 rows, the other side's 2; see `band_h`.
+const BAND_BIG: i32 = 10 * RH;
+const BAND_SMALL: i32 = 2 * RH;
+const BAND_TOP0: i32 = STATUS_HEIGHT;
 
 const METER_RULE_Y: i32 = rx_meter::RULE_Y;
 const METER_TOP: i32 = rx_meter::TOP;
 const METER_H: i32 = rx_meter::H;
-const _: () = assert!(METER_RULE_Y == BAND_TOP0 + BAND_BIG + 1 + BAND_SMALL);
+const _: () = assert!(METER_RULE_Y >= BAND_TOP0 + BAND_BIG + BAND_SMALL);
 
-const TINY_W: i32 = FONT_5X8.character_size.width as i32;
-const SMALL_W: i32 = FONT_6X10.character_size.width as i32;
-const BIG_W: i32 = FONT_9X18.character_size.width as i32;
+const TINY_W: i32 = CW;
+const SMALL_W: i32 = CW;
 
-const CONTENT_X: i32 = STRIPE_W;
-const LABEL_X: i32 = MARGIN + 22;
+/// Columns in a band: the RX/TX badge, the side and channel label, and
+/// (selected side) the tags.
+const BADGE_X: i32 = 0;
+const LABEL_X: i32 = 3 * CW;
+const TAGS_X: i32 = 9 * CW;
+/// The selected side's rows: the name or frequency (4 rows), then two info
+/// lines.
+const MAIN_Y: i32 = 2 * RH;
+const INFO_Y: i32 = 7 * RH;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Snapshot {
@@ -254,15 +250,13 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG());
-    fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG());
-    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT());
+    // The rule between the sides, on the last pixel row of the upper one.
     fill(lcd, 0, band_top(snap.master_index, 1) - 1, SCREEN_W, 1, HAIR());
     fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR());
 
     draw_flags(lcd, app);
     for i in 0..2 {
         let top = band_top(snap.master_index, i);
-        draw_stripe(lcd, snap, i);
         draw_row1(lcd, app, i, top);
         draw_row2(lcd, app, i, top);
         draw_row3(lcd, app, i, top);
@@ -327,10 +321,6 @@ where
             let is_master = i == snap.master_index;
             let p_tx_here = prev.is_transmitting && i == prev.master_index;
             let s_tx_here = snap.is_transmitting && i == snap.master_index;
-
-            if master_changed || p_tx_here != s_tx_here {
-                draw_stripe(lcd, &snap, i);
-            }
 
             let row1_input_changed = if is_master {
                 prev.channel_input_len != snap.channel_input_len
@@ -415,24 +405,13 @@ fn draw_overlay<D>(lcd: &mut D, label: &str, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let width = label.len() as i32 * SMALL_W + 16;
+    // 2x text in a box: 2 rows of text plus a row's padding above and below.
+    let width = label.len() as i32 * 2 * CW + 2 * CW;
     let x = (SCREEN_W - width) / 2;
-    let y = SCREEN_H / 2 - 11;
-    fill(lcd, x, y, width, 22, BG());
-    icons::draw_outline(
-        lcd,
-        Point::new(x, y),
-        Size::new(width as u32, 22),
-        color,
-    );
-    text(
-        lcd,
-        label,
-        &FONT_6X10,
-        x + 8,
-        y + FONT_6X10.baseline as i32 + 6,
-        color,
-    );
+    let y = 6 * RH;
+    fill(lcd, x, y, width, 4 * RH, BG());
+    icons::draw_outline(lcd, Point::new(x, y), Size::new(width as u32, 4 * RH as u32), color);
+    text(lcd, label, &FONT_10X16, x + CW, y + RH + FONT_10X16.baseline as i32, color);
 }
 
 // status bar
@@ -444,12 +423,12 @@ where
     D: DrawTarget<Color = Rgb565>,
 {
     fill(lcd, 0, 0, FLAGS_W, STATUS_HEIGHT, STATUS_BG());
-    let baseline = FONT_5X8.baseline as i32 + 2;
-    let mut x = 4;
+    let baseline = FONT_5X8.baseline as i32;
+    let mut x = 0;
 
     if let Some((tx, secs)) = app.talk_timer() {
         render_timer(lcd, secs, if tx { ALERT() } else { ACCENT() });
-        x += 5 * SMALL_W + 5;
+        x += 6 * CW;
     } else {
         if app.power_save_active() {
             text(lcd, "PS", &FONT_5X8, x, baseline, DIM());
@@ -473,7 +452,7 @@ where
         x += 4 * TINY_W;
     }
     if app.is_key_locked() {
-        icons::draw_padlock(lcd, x, 2, AMBER());
+        icons::draw_padlock(lcd, x, 0, AMBER());
     }
     let short = app.chan_mode_short();
     text(
@@ -498,9 +477,9 @@ where
     text(
         lcd,
         buf.as_str(),
-        &FONT_6X10,
-        4,
-        FONT_6X10.baseline as i32 + 2,
+        &FONT_5X8,
+        0,
+        FONT_5X8.baseline as i32,
         color,
     );
 }
@@ -537,8 +516,8 @@ fn draw_battery<D>(
         super::font::text(
             lcd,
             volts,
-            icon_x - 4 - volts.len() as i32 * TINY_W,
-            FONT_5X8.baseline as i32 + 2,
+            icon_x - CW - volts.len() as i32 * TINY_W,
+            FONT_5X8.baseline as i32,
             &FONT_5X8,
             GRAY(),
             Some(STATUS_BG()),
@@ -552,27 +531,11 @@ fn draw_battery<D>(
             0 | 1 => ALERT(),
             _ => PGREEN(),
         };
-        icons::draw_battery(lcd, icon_x, 1, bars, DIM(), charge);
+        icons::draw_battery(lcd, icon_x, 0, bars, DIM(), charge);
     }
 }
 
 // bands
-
-fn draw_stripe<D>(lcd: &mut D, snap: &Snapshot, i: usize)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let master = i == snap.master_index;
-    let color = if snap.is_transmitting && master {
-        ALERT()
-    } else if master {
-        ACCENT()
-    } else {
-        HAIR()
-    };
-    let m = snap.master_index;
-    fill(lcd, 0, band_top(m, i), STRIPE_W, band_h(m, i), color);
-}
 
 fn draw_rx_status<D>(
     lcd: &mut D,
@@ -608,129 +571,101 @@ fn draw_rx_status<D>(
     }
     *last = Some(state);
 
-    let (bg, ink) = side_colors(app, i);
-    fill(lcd, CONTENT_X, top, LABEL_X - CONTENT_X, ROW1_H, bg);
+    fill(lcd, BADGE_X, top, 2 * CW, RH, BG());
     let (label, color) = match text_kind {
-        // A badge in the warning colour, so TX shows on any side colour.
+        // A tag in the warning colour.
         RxStatusText::Tx => {
-            fill(lcd, MARGIN - 2, top + 1, 2 * SMALL_W + 3, ROW1_H - 1, ALERT());
+            fill(lcd, BADGE_X, top, 2 * CW, RH, ALERT());
             ("TX", BG())
         }
-        RxStatusText::Rx => ("RX", ink.unwrap_or(GREEN())),
-        RxStatusText::LastSignal => (">>", ink.unwrap_or(AMBER())),
+        RxStatusText::Rx => ("RX", GREEN()),
+        RxStatusText::LastSignal => (">>", AMBER()),
         RxStatusText::None => return,
     };
-    text(
-        lcd,
-        label,
-        &FONT_6X10,
-        MARGIN,
-        top + FONT_6X10.baseline as i32 + 2,
-        color,
-    );
+    text(lcd, label, &FONT_5X8, BADGE_X, top + FONT_5X8.baseline as i32, color);
 }
 
-/// Where things go in a band: the selected side's (60 high) or the compact
-/// other side's (32 high). Relative to the band's top; x absolute.
-struct Layout {
-    /// Frequency: right-aligned in the top right, 7-segment at `scale`.
-    freq_x: i32,
-    freq_h: i32,
-    scale: i32,
-    /// The name, left, below the status and label.
-    name_y: i32,
-    name_h: i32,
-    /// The mode line along the bottom.
-    mode_y: i32,
-    mode_h: i32,
-}
-
-fn layout(app: &app::App, i: usize) -> Layout {
-    if compact(app, i) {
-        Layout { freq_x: 86, freq_h: 18, scale: 2, name_y: ROW1_H, name_h: 10, mode_y: 22, mode_h: 10 }
-    } else {
-        Layout { freq_x: 54, freq_h: 26, scale: 3, name_y: 26, name_h: 22, mode_y: 48, mode_h: 12 }
-    }
-}
-
-/// Row 1: the channel label, top left (the RX/TX status is left of it).
+/// Row 0 of a band: the side and channel label ("A 001", "B VFO").
 fn draw_row1<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let (bg, ink) = side_colors(app, i);
-    let l = layout(app, i);
-    fill(lcd, LABEL_X, top, l.freq_x - LABEL_X, ROW1_H, bg);
+    fill(lcd, LABEL_X, top, TAGS_X - LABEL_X, RH, BG());
     let is_master = i == app.master_index();
-    let baseline = top + FONT_6X10.baseline as i32 + 2;
+    let baseline = top + FONT_5X8.baseline as i32;
 
     if !is_master && app.dtmf_dial_active() {
         return;
     }
     if is_master && app.channel_input_len() > 0 {
-        draw_channel_number_input(lcd, app, baseline, ink.unwrap_or(AMBER()));
+        draw_channel_number_input(lcd, app, i, baseline, AMBER());
         return;
     }
 
     let mut label: TextBuf<8> = TextBuf::new();
+    label.write_str(if i == 0 { "A " } else { "B " }).ok();
     if app.side_is_channel_mode(i) {
-        label.write_str("M").ok();
         put_0(&mut label, (app.side_channel_num(i) + 1) as u32, 3);
     } else {
         label.write_str("VFO").ok();
     }
-    text(lcd, label.as_str(), &FONT_6X10, LABEL_X, baseline, ink.unwrap_or(DIM()));
+    text(lcd, label.as_str(), &FONT_5X8, LABEL_X, baseline, DIM());
 }
 
-/// Row 2: the frequency (top right) and the name (left, below the label).
+/// The name, frequency or entry: rows 2-5 of the selected side (the name at
+/// 2x, the frequency at 2x, or the name with the frequency at 1x below it);
+/// the rest of row 0 on the other side.
 fn draw_row2<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let (bg, ink) = side_colors(app, i);
-    let l = layout(app, i);
-    fill(lcd, l.freq_x, top, SCREEN_W - l.freq_x, l.freq_h, bg);
-    // Everything left of the frequency from under the status and label down
-    // to the name's bottom.
-    fill(lcd, CONTENT_X, top + ROW1_H, l.freq_x - CONTENT_X, l.name_y + l.name_h - ROW1_H, bg);
-    if l.name_y >= l.freq_h {
-        // Below the frequency the name has the full width.
-        fill(lcd, l.freq_x, top + l.name_y, SCREEN_W - l.freq_x, l.name_h, bg);
-    }
     let is_master = i == app.master_index();
     let transmitting_here = app.is_transmitting() && is_master;
-    let freq_base = top + 1 + 8 * l.scale;
-    let fg = ink.unwrap_or(SLAVE());
-
-    if !is_master && app.dtmf_dial_active() {
-        draw_dtmf_dial_input(lcd, app, top + l.name_y + FONT_6X10.baseline as i32 + 1);
-        return;
-    }
-
+    let freq_hz = if transmitting_here { app.side_tx_freq_hz(i) } else { app.side_freq_hz(i) };
+    let named = shows_name(app, i);
     let mode = app.channel_display_mode();
-    if is_master && app.freq_input_len() > 0 {
-        draw_freq_input(lcd, app, freq_base, ink.unwrap_or(AMBER()), bg, l.scale);
-    } else if mode != ChannelDisplayMode::Name || !app.side_is_channel_mode(i) {
-        let freq_hz = if transmitting_here { app.side_tx_freq_hz(i) } else { app.side_freq_hz(i) };
-        draw_frequency(lcd, freq_hz, freq_base, fg, bg, l.scale);
-        draw_mode_tuck(lcd, app.side_modulation(i), freq_base, l.scale, ink.unwrap_or(DIM()), bg);
-    }
 
-    if !shows_name(app, i) {
-        if !compact(app, i) {
-            draw_info(lcd, app, i, top, bg, ink);
+    if !is_master {
+        fill(lcd, TAGS_X, top, SCREEN_W - TAGS_X, RH, BG());
+        let baseline = top + FONT_5X8.baseline as i32;
+        if app.dtmf_dial_active() {
+            fill(lcd, LABEL_X, top, TAGS_X - LABEL_X, RH, BG());
+            draw_dtmf_dial_input(lcd, app, baseline);
+            return;
+        }
+        // One row: the name, and the frequency at the right.
+        let mut f: TextBuf<12> = TextBuf::new();
+        put_mhz(&mut f, freq_hz);
+        put_0(&mut f, freq_hz / 10 % 100, 2);
+        let fx = SCREEN_W - f.as_str().len() as i32 * CW;
+        let show_freq = !named || mode == ChannelDisplayMode::NameFreq;
+        if show_freq {
+            text(lcd, f.as_str(), &FONT_5X8, fx, baseline, SLAVE());
+        }
+        if named {
+            let room = (if show_freq { fx - CW } else { SCREEN_W }) - TAGS_X;
+            let name = app.side_name_str(i);
+            let fits = (room / CW) as usize;
+            text(lcd, name.get(..fits).unwrap_or(name), &FONT_5X8, TAGS_X, baseline, FG());
         }
         return;
     }
+
+    let y = top + MAIN_Y;
+    fill(lcd, 0, y, SCREEN_W, 4 * RH, BG());
+    if app.freq_input_len() > 0 {
+        draw_freq_input(lcd, app, y, AMBER(), BG());
+        return;
+    }
+    let tuck = mod_label(app.side_modulation(i));
+    if !named {
+        draw_freq(lcd, freq_hz, y, true, Some(tuck), ACCENT(), BG());
+        return;
+    }
     let name = app.side_name_str(i);
-    {
-        // The large font when the name fits the space, else the medium one.
-        let room = if l.name_y >= l.freq_h { SCREEN_W - RIGHT_MARGIN } else { l.freq_x - 2 } - MARGIN;
-        let font = if l.name_h >= 18 && name.len() as i32 * BIG_W <= room { &FONT_9X18 } else { &FONT_6X10 };
-        let fits = (room / font.character_size.width as i32) as usize;
-        let baseline = top + l.name_y + (l.name_h - font.character_size.height as i32) / 2 + font.baseline as i32;
-        // get() rather than slicing: no panic path (names are ASCII anyway).
-        text(lcd, name.get(..fits).unwrap_or(name), font, MARGIN, baseline, fg);
+    text(lcd, name.get(..16).unwrap_or(name), &FONT_10X16, 0, y + FONT_10X16.baseline as i32, ACCENT());
+    if mode == ChannelDisplayMode::NameFreq {
+        draw_freq(lcd, freq_hz, y + 2 * RH, false, Some(tuck), FG(), BG());
     }
 }
 
@@ -740,8 +675,7 @@ fn shows_name(app: &app::App, i: usize) -> bool {
         && !app.side_name_str(i).is_empty()
 }
 
-/// Amateur and service bands by frequency (kHz), for the selected side's
-/// middle when it shows no name.
+/// Amateur and service bands by frequency (kHz), for the info line.
 const BANDS: [(u32, u32, &str); 9] = [
     (88_000, 108_000, "FM BC"),
     (108_000, 137_000, "AIR"),
@@ -754,17 +688,14 @@ const BANDS: [(u32, u32, &str); 9] = [
     (446_000, 446_200, "PMR446"),
 ];
 
-/// The selected side's middle when it shows no name: band and step on the
-/// left, the transmit frequency on the right when it differs, and the tones
-/// and offset below.
-fn draw_info<D>(lcd: &mut D, app: &app::App, i: usize, top: i32, bg: Rgb565, ink: Option<Rgb565>)
+/// The selected side's two info lines: band and step, and the transmit
+/// frequency when it differs; the tones, and the offset.
+fn draw_info<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let y = top + 26;
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, 22, bg);
-    let dim = ink.unwrap_or(DIM());
-    let fg = ink.unwrap_or(FG());
+    let y = top + INFO_Y;
+    fill(lcd, 0, y, SCREEN_W, 2 * RH, BG());
     let rx = app.side_freq_hz(i);
     let khz = rx / 1000;
     let mut line: TextBuf<24> = TextBuf::new();
@@ -785,15 +716,15 @@ where
         put_dec(&mut line, f);
     }
     line.write_str("K").ok();
-    let base1 = y + 1 + FONT_6X10.baseline as i32;
-    text(lcd, line.as_str(), &FONT_6X10, MARGIN, base1, dim);
+    let base1 = y + FONT_5X8.baseline as i32;
+    text(lcd, line.as_str(), &FONT_5X8, 0, base1, DIM());
 
     let tx = app.side_tx_freq_hz(i);
     if tx != rx && app.side_offset_hz(i) != 0 {
         let mut t: TextBuf<12> = TextBuf::new();
         t.write_str("TX ").ok();
         put_mhz(&mut t, tx);
-        text_right(lcd, t.as_str(), &FONT_6X10, base1, fg);
+        text_right(lcd, t.as_str(), &FONT_5X8, base1, FG());
     }
 
     // Tones: "T 100.0", "R D754N"; and the offset, right.
@@ -808,14 +739,14 @@ where
         tones.write_str(lab).ok();
         put_tone(&mut tones, sa);
     }
-    let base2 = y + 13 + FONT_5X8.baseline as i32;
-    text(lcd, tones.as_str(), &FONT_5X8, MARGIN, base2, dim);
+    let base2 = base1 + RH;
+    text(lcd, tones.as_str(), &FONT_5X8, 0, base2, FG());
     let off = app.side_offset_hz(i);
     if off != 0 {
         let mut o: TextBuf<10> = TextBuf::new();
         o.write_str(if app.side_freq_dir(i) == 2 { "-" } else { "+" }).ok();
         put_mhz(&mut o, off);
-        text_right(lcd, o.as_str(), &FONT_5X8, base2, dim);
+        text_right(lcd, o.as_str(), &FONT_5X8, base2, DIM());
     }
 }
 
@@ -826,32 +757,31 @@ fn put_mhz<const N: usize>(b: &mut TextBuf<N>, hz: u32) {
     put_0(b, hz / 1000 % 1000, 3);
 }
 
-/// Row 3: the mode line, bottom left.
+/// The selected side's tags (rest of row 0) and info lines.
 fn draw_row3<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let (bg, ink) = side_colors(app, i);
-    let l = layout(app, i);
-    let y = top + l.mode_y;
-    fill(lcd, CONTENT_X, y, SCREEN_W - CONTENT_X, l.mode_h, bg);
-    if !compact(app, i) && !shows_name(app, i) {
-        // Tones, offset and step show in the middle too.
-        draw_info(lcd, app, i, top, bg, ink);
+    if i != app.master_index() {
+        return;
     }
-    if i == app.master_index() || !app.dtmf_dial_active() {
-        let tucked = mode_tucked(app, i);
-        draw_mode_line(lcd, app, i, y + FONT_5X8.baseline as i32 + 2, ink, MARGIN, tucked);
-    }
+    fill(lcd, TAGS_X, top, SCREEN_W - TAGS_X, RH, BG());
+    draw_tags(lcd, app, i, top);
+    draw_info(lcd, app, i, top);
 }
 
-pub(crate) fn draw_frequency<D>(
+/// A frequency, right-aligned, its top at `top`. `big`: the head in 2x
+/// digits and the last two in 1x digits along the bottom (exactly the
+/// screen's width), the mode over them. Else 1x digits and the last two in
+/// 5x8 text at the top, the mode under them. Returns the left x.
+pub(crate) fn draw_freq<D>(
     lcd: &mut D,
     freq_hz: u32,
-    baseline_y: i32,
+    top: i32,
+    big: bool,
+    mode: Option<&str>,
     color: Rgb565,
     bg: Rgb565,
-    scale: i32,
 ) -> i32
 where
     D: DrawTarget<Color = Rgb565>,
@@ -866,25 +796,34 @@ where
     let mut tail: TextBuf<4> = TextBuf::new();
     put_0(&mut tail, frac % 100, 2);
 
-    // The last two digits top-aligned in the corner, 2 px after the others
-    // and 2 px from the right edge: the small 7-segment size on the selected
-    // side, the 6x10 font on the compact side.
-    let head_w = super::font::seg7_width(head.as_str(), scale);
-    let top = baseline_y - 8 * scale;
-    let tail_w = if scale >= 3 { super::font::seg7_width(tail.as_str(), 2) } else { 2 * SMALL_W };
-    let x = SCREEN_W - 2 - tail_w - 2 - head_w;
-    let end = super::font::seg7(lcd, head.as_str(), x, top, scale, color, bg);
-    if scale >= 3 {
-        fill(lcd, end, top, 2, 16, bg);
-        super::font::seg7(lcd, tail.as_str(), end + 2, top, 2, color, bg);
+    let (sc, tail_w) = if big { (2, 4 * CW) } else { (1, 2 * CW) };
+    let x = SCREEN_W - tail_w - super::font::digits_width(head.as_str(), sc);
+    super::font::digits(lcd, head.as_str(), x, top, sc, color, bg);
+    let tx = SCREEN_W - tail_w;
+    // Everything opaque: the scan screen draws over the last frequency
+    // without clearing it first. The mode's slot is cleared so a
+    // shorter mode leaves nothing behind: as wide as the small digits beside
+    // or above it.
+    let m = mode.unwrap_or("");
+    let mx = SCREEN_W - m.len() as i32 * CW;
+    let slot = tail_w.max(m.len() as i32 * CW);
+    let my = if big {
+        super::font::digits(lcd, tail.as_str(), tx, top + 2 * RH, 1, color, bg);
+        top
     } else {
-        text(lcd, tail.as_str(), &FONT_6X10, end + 2, top + FONT_6X10.baseline as i32, color);
+        super::font::text(lcd, tail.as_str(), tx, top + FONT_5X8.baseline as i32, &FONT_5X8, color, Some(bg));
+        top + RH
+    };
+    if mode.is_some() {
+        fill(lcd, SCREEN_W - slot, my, slot, RH, bg);
+        super::font::text(lcd, m, mx, my + FONT_5X8.baseline as i32, &FONT_5X8, DIM(), Some(bg));
     }
     x
 }
 
-/// Mid-entry VFO frequency: `"xxx.x--"`
-fn draw_freq_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565, bg: Rgb565, scale: i32)
+/// Mid-entry VFO frequency, "xxx.x--", in 2x digits where the head of a
+/// big frequency goes.
+fn draw_freq_input<D>(lcd: &mut D, app: &app::App, top: i32, color: Rgb565, bg: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
@@ -900,17 +839,17 @@ where
             buf.write_str("-").ok();
         }
     }
-    let w = super::font::seg7_width(buf.as_str(), scale);
-    super::font::seg7(lcd, buf.as_str(), SCREEN_W - RIGHT_MARGIN - w, baseline_y - 8 * scale, scale, color, bg);
+    let w = super::font::digits_width(buf.as_str(), 2);
+    super::font::digits(lcd, buf.as_str(), SCREEN_W - 4 * CW - w, top, 2, color, bg);
 }
 
-fn draw_channel_number_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32, color: Rgb565)
+fn draw_channel_number_input<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     let len = app.channel_input_len();
     let mut buf: TextBuf<8> = TextBuf::new();
-    buf.write_str("M").ok();
+    buf.write_str(if i == 0 { "A " } else { "B " }).ok();
     for pos in 0..3usize {
         if pos + len < 3 {
             buf.write_str("-").ok();
@@ -918,7 +857,7 @@ where
             put_dec(&mut buf, app.freq_input_digit(pos + len - 3) as u32);
         }
     }
-    text(lcd, buf.as_str(), &FONT_6X10, LABEL_X, baseline_y, color);
+    text(lcd, buf.as_str(), &FONT_5X8, LABEL_X, baseline_y, color);
 }
 
 fn draw_dtmf_dial_input<D>(lcd: &mut D, app: &app::App, baseline_y: i32)
@@ -936,13 +875,13 @@ where
             buf.write_str("-").ok();
         }
     }
-    text(lcd, buf.as_str(), &FONT_6X10, MARGIN, baseline_y, AMBER());
+    text(lcd, buf.as_str(), &FONT_5X8, LABEL_X, baseline_y, AMBER());
 }
 
 fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
     match (tx, rx) {
         (SubAudio::None, SubAudio::None) => "",
-        (SubAudio::Ctcss(_), SubAudio::None) => "Tone",
+        (SubAudio::Ctcss(_), SubAudio::None) => "TONE",
         (SubAudio::Ctcss(t), SubAudio::Ctcss(r)) if t == r => "TSQL",
         (
             SubAudio::Dcs {
@@ -956,7 +895,7 @@ fn tone_mode_label(tx: SubAudio, rx: SubAudio) -> &'static str {
         ) if tc == rc && ti == ri => "DTCS",
         (SubAudio::None, SubAudio::Dcs { .. }) => "DTCS-R",
         (SubAudio::None, SubAudio::Ctcss(_)) => "TSQL-R",
-        _ => "Cross",
+        _ => "CROSS",
     }
 }
 
@@ -980,7 +919,7 @@ pub(crate) fn put_tone(w: &mut dyn super::Sink, sa: SubAudio) -> &'static str {
     }
 }
 
-fn mod_label(m: Modulation) -> &'static str {
+pub(crate) fn mod_label(m: Modulation) -> &'static str {
     match m {
         Modulation::Fm => "FM",
         Modulation::Am => "AM",
@@ -992,36 +931,31 @@ fn mod_label(m: Modulation) -> &'static str {
     }
 }
 
-/// The mode tucked under the last two digits of a frequency, right-aligned
-/// with them: the small tail digits leave 8 px free below them on the large
-/// (scale 3) size and 7 px under the 6x10 tail of the compact one.
-pub(crate) fn draw_mode_tuck<D>(lcd: &mut D, m: Modulation, freq_base: i32, scale: i32, fg: Rgb565, bg: Rgb565)
+/// A tag: `s` in the background colour on a block of `color`, whole cells.
+/// Returns the x a cell after it.
+pub(crate) fn tag<D>(lcd: &mut D, s: &str, x: i32, top: i32, color: Rgb565) -> i32
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let w = if scale >= 3 { 3 * TINY_W } else { 2 * SMALL_W };
-    fill(lcd, SCREEN_W - 2 - w, freq_base - 7, w, 8, bg);
-    let l = mod_label(m);
-    text(lcd, l, &FONT_5X8, SCREEN_W - 2 - l.len() as i32 * TINY_W, freq_base - 1, fg);
+    // One pixel of padding on the left: a letter's first column would
+    // otherwise run into the black beside the tag.
+    let w = s.len() as i32 * CW + 1;
+    fill(lcd, x, top, w, RH - 1, color);
+    text(lcd, s, &FONT_5X8, x + 1, top + FONT_5X8.baseline as i32, BG());
+    x + w + CW - 1
 }
 
-/// Whether side `i` shows its mode under the frequency instead of on the
-/// mode line: whenever the frequency is on screen.
-fn mode_tucked(app: &app::App, i: usize) -> bool {
-    app.channel_display_mode() != ChannelDisplayMode::Name || !app.side_is_channel_mode(i)
-}
-
-/// `short`: leave the mode out (it is tucked under the frequency).
-fn draw_mode_line<D>(lcd: &mut D, app: &app::App, i: usize, baseline_y: i32, ink: Option<Rgb565>, x0: i32, short: bool)
+/// The selected side's tags: power, width, tone mode, offset direction and
+/// reverse (the mode is shown with the frequency).
+fn draw_tags<D>(lcd: &mut D, app: &app::App, i: usize, top: i32)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let modulation = if short { "" } else { mod_label(app.side_modulation(i)) };
-    let power = match app.side_power(i) {
-        Power::Low => "LOW",
-        Power::Mid => "MID",
-        Power::High => "HIGH",
-        Power::VeryLow => "VLOW",
+    let (power, pc) = match app.side_power(i) {
+        Power::VeryLow => ("VLOW", PGREEN()),
+        Power::Low => ("LOW", PGREEN()),
+        Power::Mid => ("MID", AMBER()),
+        Power::High => ("HIGH", ALERT()),
     };
     let dir = if app.side_offset_hz(i) == 0 {
         ""
@@ -1032,31 +966,18 @@ where
             _ => "",
         }
     };
-
     let fields = [
-        (modulation, DIM()),
-        (power, FG()),
-        (
-            tone_mode_label(app.side_subaudio_tx(i), app.side_subaudio_rx(i)),
-            ACCENT(),
-        ),
-        (dir, DIM()),
-        (if app.side_wide_band(i) { "WIDE" } else { "NAR" }, DIM()),
+        (power, pc),
+        (if app.side_wide_band(i) { "WIDE" } else { "NAR" }, SLAVE()),
+        (tone_mode_label(app.side_subaudio_tx(i), app.side_subaudio_rx(i)), ACCENT()),
+        (dir, SLAVE()),
         (if app.side_reversed(i) { "R" } else { "" }, ALERT()),
     ];
-
-    let mut x = x0;
+    let mut x = TAGS_X;
     for (field, color) in fields {
-        if field.is_empty() {
-            continue;
+        if !field.is_empty() {
+            x = tag(lcd, field, x, top, color);
         }
-        // Selected side: everything in ink except the red reverse flag.
-        let color = match ink {
-            Some(ink) if color != ALERT() => ink,
-            _ => color,
-        };
-        text(lcd, field, &FONT_5X8, x, baseline_y, color);
-        x += (field.len() as i32 + 1) * TINY_W;
     }
 }
 

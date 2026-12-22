@@ -309,30 +309,21 @@ extern "C" fn blit(_x: i16, _y: i16, _w: u16, _h: u16, _p: *const u16) {}
 extern "C" fn draw_text(x: i16, y: i16, t: *const u8, len: u16, fg: u16, bg: u16, font: u8) -> u16 {
     let bytes = unsafe { std::slice::from_raw_parts(t, len as usize) };
     let text = std::str::from_utf8(bytes).unwrap();
+    // As the firmware's app call does: themed colours, then the firmware's
+    // own renderer (5x8; the large font at 10x16; digits at 10x16 or 20x32).
+    let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
+    let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
     if font == 4 || font == 5 {
-        // Themed first, as the firmware does: the unlit segments mix the two.
-        let (fg, bg) = (ui::theme::remap(fg), ui::theme::remap(bg));
-        let (fg, bg) = (Rgb565::from(RawU16::new(fg)), Rgb565::from(RawU16::new(bg)));
-        let scale = if font == 5 { 4 } else { 2 };
-        assert!(x as i32 + ui::font::seg7_width(text, scale) <= W as i32, "7-segment text runs off the screen: {text:?}");
-        return ui::font::seg7(sim(), text, x as i32, y as i32, scale, fg, bg) as u16;
+        let scale = if font == 5 { 2 } else { 1 };
+        assert!(x as i32 + ui::font::digits_width(text, scale) <= W as i32, "digits run off the screen: {text:?} at x={x}");
+        return ui::font::digits(sim(), text, x as i32, y as i32, scale, fg, bg) as u16;
     }
-    let f: &MonoFont<'_> = match font {
-        2 => &FONT_9X18,
-        1 => &FONT_6X10,
-        _ => &FONT_5X8,
-    };
+    let f = if font == 2 { &ui::font::FONT_10X16 } else { &ui::font::FONT_5X8 };
     assert!(
         x as i32 + text.len() as i32 * f.character_size.width as i32 <= W as i32 + 1,
         "text runs off the screen: {text:?} at x={x}"
     );
-    let style = MonoTextStyleBuilder::new()
-        .font(f)
-        .text_color(Rgb565::from(RawU16::new(fg)))
-        .background_color(Rgb565::from(RawU16::new(bg)))
-        .build();
-    Text::new(text, Point::new(x as i32, y as i32 + f.baseline as i32), style).draw(sim()).ok();
-    x as u16 + (text.len() as u16 * f.character_size.width as u16)
+    ui::font::text(sim(), text, x as i32, y as i32 + f.baseline as i32, f, fg, Some(bg)) as u16
 }
 extern "C" fn draw_line(_: i16, _: i16, _: i16, _: i16, _: u16) {}
 extern "C" fn draw_circle(_: i16, _: i16, _: u16, _: u16, _: bool) {}
@@ -1550,14 +1541,15 @@ fn test_search_qt() {
     run(app, 1);
     shot("sq_6_qt_dcs_twin");
     check(qtscan2::debug_found() == d047n, "QT Scan finds it");
-    let twin_row = (74..84).any(|y| (90..160).any(|x| sim().fb[y * W + x] != 0));
+    // The twin is in text-grid row 11, after "SAME AS " (8 cells).
+    let twin_row = (88..96).any(|y| (40..160).any(|x| sim().fb[y * W + x] != 0));
     check(twin_row, "and shows SAME AS D023I");
     check(press(app, KEY_MENU), "Menu saves and exits");
     check(sim().sub_saved == Some((8, false)), "saved D047N to receive only");
     sq_open(OUT);
     add(OUT, 120, IDX_100, |_| true);
     run(app, 1);
-    let twin_row = (74..84).any(|y| (0..160).any(|x| sim().fb[y * W + x] != 0));
+    let twin_row = (88..96).any(|y| (0..160).any(|x| sim().fb[y * W + x] != 0));
     check(!twin_row, "no SAME AS line for a CTCSS tone");
 
     println!("SEARCH QT: switching to Search");
@@ -2765,10 +2757,16 @@ fn test_font() {
     println!("text renderer");
     reset(146_520_000);
     let all: String = (32u8..127).map(|b| b as char).collect();
-    let fonts: [(&str, &MonoFont<'_>, &ui::font::Font); 3] = [
-        ("5x8", &FONT_5X8, &ui::font::FONT_5X8),
-        ("6x10", &FONT_6X10, &ui::font::FONT_6X10),
-        ("9x18", &FONT_9X18, &ui::font::FONT_9X18),
+    // The firmware's 5x8 sheet (M and W redrawn) and its large font (2x
+    // text), against a plain pixel-by-pixel reference.
+    const SHEET: &[u8] = include_bytes!("../../firmware-source/src/ui/font_5x8.raw");
+    let lit = |g: i32, dx: i32, dy: i32| -> bool {
+        let (x, y) = ((g % 16) * 5 + dx, (g / 16) * 8 + dy);
+        SHEET[(y * 10 + x / 8) as usize] & (0x80 >> (x % 8)) != 0
+    };
+    let fonts: [(&str, i32, &ui::font::Font); 2] = [
+        ("5x8", 1, &ui::font::FONT_5X8),
+        ("10x16", 2, &ui::font::FONT_10X16),
     ];
     let (fg, bg) = (Rgb565::new(25, 27, 0), Rgb565::new(3, 9, 20));
     let backdrop = |s: &mut Sim| {
@@ -2776,29 +2774,54 @@ fn test_font() {
             *p = (i as u16).wrapping_mul(2654) ^ 0x5A5A;
         }
     };
-    for (name, f, ff) in fonts {
-        let fh = f.character_size.height as i32;
+    for (name, sc, ff) in fonts {
+        let (fw, fh, fb) = (5 * sc, 8 * sc, if sc >= 2 { 7 * sc } else { 6 });
         for opaque in [false, true] {
             let mut bad = 0;
             let mut cases = 0;
             // Rows of all characters, plus strings hanging off every edge.
             let mut runs: Vec<(String, i32, i32)> = Vec::new();
-            for (k, chunk) in all.as_bytes().chunks(160 / f.character_size.width as usize).enumerate() {
-                runs.push((String::from_utf8(chunk.to_vec()).unwrap(), 0, f.baseline as i32 + k as i32 * fh));
+            for (k, chunk) in all.as_bytes().chunks((160 / fw) as usize).enumerate() {
+                runs.push((String::from_utf8(chunk.to_vec()).unwrap(), 0, fb + k as i32 * fh));
             }
             runs.push(("EDGE TEST".into(), -7, 40));
             runs.push(("EDGE TEST".into(), 120, 60));
             runs.push(("EDGE TEST".into(), 20, 3));
-            runs.push(("EDGE TEST".into(), 20, 127 + f.baseline as i32 - fh + 3));
+            runs.push(("EDGE TEST".into(), 20, 127 + fb - fh + 3));
             for (text, x, base) in runs {
                 cases += 1;
                 backdrop(sim());
-                let style = if opaque {
-                    MonoTextStyleBuilder::new().font(f).text_color(fg).background_color(bg).build()
-                } else {
-                    MonoTextStyleBuilder::new().font(f).text_color(fg).build()
-                };
-                Text::new(&text, Point::new(x, base), style).draw(sim()).ok();
+                let top = base - fb;
+                for (ci, c) in text.chars().enumerate() {
+                    let g = c as i32 - 32;
+                    let cx = x + ci as i32 * fw;
+                    // Opaque text skips a character that would hang off the
+                    // screen, as embedded-graphics' does; transparent clips.
+                    let inside = cx >= 0 && top >= 0 && cx + fw <= 160 && top + fh <= 128;
+                    for py in 0..fh {
+                        for px in 0..fw {
+                            let (gx, gy) = (cx + px, top + py);
+                            if !(0..160).contains(&gx) || !(0..128).contains(&gy) {
+                                continue;
+                            }
+                            let big = if sc >= 2 { ui::font::BIG_CHARS.find(c.to_ascii_uppercase()) } else { None };
+                            let on = match big {
+                                // Large font: 8x14 inset one pixel in the 10x16 cell.
+                                Some(i) => {
+                                    let (bx, by) = (px - 1, py - 1);
+                                    (0..8).contains(&bx) && (0..14).contains(&by) && ui::font::BIG[i][by as usize] & (0x80 >> bx) != 0
+                                }
+                                None => lit(g, px / sc, py / sc),
+                            };
+                            if on {
+                                sim().fb[(gy * 160 + gx) as usize] = fg.into_storage();
+                            } else if opaque {
+                                sim().fb[(gy * 160 + gx) as usize] = bg.into_storage();
+                            }
+                        }
+                    }
+                    let _ = inside;
+                }
                 let want = sim().fb.clone();
                 backdrop(sim());
                 ui::font::text(sim(), &text, x, base, ff, fg, if opaque { Some(bg) } else { None });
@@ -2806,7 +2829,7 @@ fn test_font() {
                     bad += 1;
                 }
             }
-            check(bad == 0, &format!("{name} {}: matches embedded-graphics ({cases} strings)", if opaque { "opaque" } else { "transparent" }));
+            check(bad == 0, &format!("{name} {}: matches the font sheet ({cases} strings)", if opaque { "opaque" } else { "transparent" }));
         }
     }
 }
