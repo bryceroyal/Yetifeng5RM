@@ -13,6 +13,8 @@ bench = false
 
 [features]
 default = []
+# Diagnostic firmware: receiver sensor logging over the cable (app::diag).
+diag = []
 
 [dependencies]
 cortex-m = "0.7"

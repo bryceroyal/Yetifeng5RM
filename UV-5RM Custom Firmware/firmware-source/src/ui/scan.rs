@@ -3,6 +3,7 @@ use super::{clear_strip, TextBuf, SCREEN_H};
 use crate::app;
 use super::{put_0, put_dec, Sink};
 use super::font::{FONT_6X10, FONT_9X18};
+use crate::device::radio::{Modulation, SubAudio};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -26,6 +27,8 @@ struct Snapshot {
     channel_mode: bool,
     channel_num: u16,
     freq_hz: u32,
+    modulation: Modulation,
+    tone: SubAudio,
 }
 
 pub(crate) struct Cache {
@@ -57,6 +60,11 @@ where
         channel_mode: app.watching_is_channel_mode(),
         channel_num: app.watching_channel_num(),
         freq_hz: app.watching_freq_hz(),
+        modulation: app.side_modulation(app.watching_index()),
+        tone: match app.side_subaudio_rx(app.watching_index()) {
+            SubAudio::None => app.side_subaudio_tx(app.watching_index()),
+            t => t,
+        },
     };
     let now = crate::hal::uptime::now32();
     let first = cache.snap.is_none();
@@ -71,6 +79,8 @@ where
         }
         draw_channel(lcd, app);
         draw_frequency(lcd, snap.freq_hz, FREQ_BASE, BRIGHT(), BLACK(), FREQ_SCALE);
+        super::standby::draw_mode_tuck(lcd, snap.modulation, FREQ_BASE, FREQ_SCALE, DIM(), BLACK());
+        draw_tone(lcd, snap.tone);
         cache.snap = Some(snap);
         cache.drawn_at = now;
     }
@@ -110,6 +120,21 @@ where
     super::font::text(lcd, "UP/DN DIR  VFO SPEED", 6, 98, &FONT_6X10, DIM(), None);
     let m = super::rx_meter::MARGIN;
     lcd.fill_solid(&Rectangle::new(Point::new(m, super::rx_meter::RULE_Y), Size::new((160 - 2 * m) as u32, 1)), LINE()).ok();
+}
+
+/// The channel's tone left of the frequency, the kind over the value:
+/// "PL" / "100.0" or "DCS" / "D023N" (the receive tone, else the transmit
+/// one); blank with none.
+fn draw_tone<D>(lcd: &mut D, tone: SubAudio)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let mut val: TextBuf<8> = TextBuf::new();
+    let kind = super::standby::put_tone(&mut val, tone);
+    let top = FREQ_BASE - 8 * FREQ_SCALE;
+    lcd.fill_solid(&Rectangle::new(Point::new(6, top), Size::new(30, 24)), BLACK()).ok();
+    super::font::text(lcd, kind, 6, top + 9, &FONT_6X10, DIM(), None);
+    super::font::text(lcd, val.as_str(), 6, top + 21, &FONT_6X10, TEXT(), None);
 }
 
 /// The channel number and name, drawn over the old ones (padded so a

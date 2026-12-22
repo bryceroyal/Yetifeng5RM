@@ -74,7 +74,7 @@ This is the step that writes. It takes under a minute. Don't touch the radio or 
 it finishes.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 f462052e3b646310
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 c394974b099bdd9e
 ```
 
 The last argument is the start of the file's SHA-256. The tool refuses to send a file that

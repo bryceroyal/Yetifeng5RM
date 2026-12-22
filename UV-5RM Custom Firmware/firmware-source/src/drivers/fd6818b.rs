@@ -92,6 +92,12 @@ const SUBAUDIO_THRESH_VALUE: u16 = 0x0292;
 /// REG 0x78: RSSI-based squelch threshold, 0.5dB/step.
 /// [15:8] rssi_sq_th_in (squelch opens), [7:0] rssi_sq_th_out (squelch closes).
 const REG_SQUELCH: u8 = 0x78;
+/// REG 0x4E: squelch delays. The chip's default (0x6F08) holds the
+/// squelch open ~80 ms after the carrier drops; clearing bits 10:9 closes
+/// it in ~50 ms and stopped it reopening on noise (simplex test,
+/// 2026-12-21: 25 unkeys each, opening time unchanged).
+const REG_SQUELCH_DELAY: u8 = 0x4E;
+const SQUELCH_DELAY_VALUE: u16 = 0x6908;
 const REG_STATUS: u8 = 0x0C;
 const STATUS_SQ_OPEN: u16 = 0x0002;
 const STATUS_SUBAUDIO_MATCH: u16 = 0x0400;
@@ -1368,6 +1374,9 @@ impl<'a> Fd6818<'a> {
             REG_SQUELCH,
             ((th_in as u16) << 8) | th_out as u16,
         );
+        // Rewritten with every threshold so a chip reset can't restore
+        // the default.
+        self.write_reg(syst, REG_SQUELCH_DELAY, SQUELCH_DELAY_VALUE);
     }
 
     fn squelch_band_offset(freq_hz: u32) -> Option<(SqlBand, usize)> {
@@ -1629,7 +1638,22 @@ impl<'a> Fd6818<'a> {
     /// True once the noise reading is below the tail level again (a fade
     /// that recovered rather than an unkey).
     pub fn noise_quiet(&mut self, syst: &mut SYST) -> bool {
-        self.read_reg(syst, 0x65) & 0x7F <= 45
+        self.noise(syst) <= 45
+    }
+
+    /// The demodulator's noise reading (0x65): about 50 on plain noise,
+    /// 13-45 with a carrier, 55+ as one drops.
+    pub fn noise(&mut self, syst: &mut SYST) -> u8 {
+        (self.read_reg(syst, 0x65) & 0x7F) as u8
+    }
+
+    #[cfg(feature = "diag")]
+    pub fn reg(&mut self, syst: &mut SYST, addr: u8) -> u16 {
+        self.read_reg(syst, addr)
+    }
+    #[cfg(feature = "diag")]
+    pub fn reg_w(&mut self, syst: &mut SYST, addr: u8, v: u16) {
+        self.write_reg(syst, addr, v)
     }
 
     pub fn get_rssi(&mut self, syst: &mut SYST) -> u16 {

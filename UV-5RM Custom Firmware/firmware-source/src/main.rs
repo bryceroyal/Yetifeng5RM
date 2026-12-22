@@ -377,6 +377,25 @@ fn main() -> ! {
     app.init_battery_samples();
     app::overlay::load_theme(&mut app);
 
+    // The diagnostic firmware: no boot logo, no UI, its own loop.
+    #[cfg(feature = "diag")]
+    {
+        backlight.on();
+        let (gpiob, gpiof) = (&dp.gpiob, &dp.gpiof);
+        app::diag::run(
+            &mut app,
+            &mut cp.SYST,
+            display.as_draw_target(),
+            &|| {
+                board::read_power_key(gpiob) && {
+                    delay_ms(50);
+                    board::read_power_key(gpiob)
+                }
+            },
+            &|| board::set_power_latch(gpiof, false),
+        );
+    }
+
     // Logo boot: the logo, with snow falling over it through the hold below.
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;
     let mut seed = hal::uptime::now32() | 1;

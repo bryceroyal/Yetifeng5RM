@@ -872,6 +872,13 @@ fn dispatch_items(api: &Api, kind: u8, id: u8, mut st: ItemsState) -> Phase {
     }
     #[cfg(feature = "g_radio")]
     if st.editing && item == SettingItem::Pri {
+        // MENU before any digit turns Watch Priority off.
+        if kind == KIND_SINGLE && id == KEY_MENU && st.battery_input.is_empty() {
+            store_priority(&mut st.settings.ext, 0);
+            commit_settings(api, &st.settings);
+            st.editing = false;
+            return Phase::Items(st);
+        }
         dispatch_code_input(api, kind, id, &mut st, store_priority);
         return Phase::Items(st);
     }
@@ -1093,7 +1100,7 @@ fn store_ani_id(ext: &mut [u8], v: u32) {
 }
 
 /// The priority channel: a marker and the channel number from 0 at
-/// `settings_map::PRIORITY`; 000 typed turns it off.
+/// `settings_map::PRIORITY`; MENU before a digit (or 000) turns it off.
 #[cfg(feature = "g_radio")]
 const PRIORITY_MAGIC: u8 = b'P';
 
@@ -1588,6 +1595,10 @@ fn value_text_for(
         #[cfg(feature = "g_system")]
         if item == BattCal {
             return st.battery_input.write_display_into(1, out);
+        }
+        #[cfg(feature = "g_radio")]
+        if item == Pri && st.battery_input.is_empty() {
+            return write_str(out, "MENU=OFF");
         }
         #[cfg(any(feature = "g_ani", feature = "g_radio"))]
         if matches!(item, AniId | Pri) {

@@ -24,9 +24,9 @@ internet or extra hardware.
 | **CALL button** | Opens `TEXT`; press it again to go back to the radio |
 | **Settings** | Split into `CURRENT CHANNEL` (saved to that channel) and `RADIO` (the whole radio), with adjustable mic gain |
 | **Roger tones** | `ROGER`, `MDC1200`, plus `COIN`, `MORSE K` (Morse for "over") and `CHIRP` |
-| **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip |
+| **Main screen** | LCD-style 7-segment frequencies. The selected side (A or B) is large, with the channel name below the frequency; in VFO the space shows the band, the step, and the transmit frequency, tones and offset when set. The other side is a compact strip. A channel's tone shows under its name (`PL 100.0`, `DCS D023N`), and the mode (FM/AM) sits under the last two digits of the frequency |
 | **Scan speeds** | While scanning, press **VFO/MR (orange key)** to switch between `SLOW` (about 10 channels a second, for weak signals), `MED` (about 30) and `FAST` (up to about 120, best on strong signals). The title bar shows the speed and the channels per second. Up/Down change direction |
-| **Squelch tail cut** | The burst of noise after the other radio unkeys is cut about 0.1 s sooner on most transmissions, without needing a tone from the transmitter. Tuned on a night of police dispatch traffic; very weak mobiles may still have a tail |
+| **Squelch tail cut** | The burst of noise after the other radio unkeys is cut about 0.1 s sooner on most transmissions, without needing a tone from the transmitter. Tuned on a night of police dispatch traffic; very weak mobiles may still have a tail. The chip's own squelch also closes sooner (about 50 ms after the carrier drops instead of 80), with no extra drop-outs on weak signals in testing |
 | **Toned channels** | On a channel with a receive tone, others' traffic on the same frequency doesn't stop the scan or hold dual watch, and doesn't light the green LED or `RX`. A carrier gets half a second for its tone to be recognised first |
 | **Battery and power** | The battery voltage reads once a second and holds steady; while transmitting it updates live, so you can see the sag under load. The processor sleeps between tasks, the screen's panel sleeps once the backlight is out, and `SAVE` ramps the receiver's naps up the longer it's quiet |
 | **RX timer** | While receiving, the top-left corner counts how long the signal has lasted, where the TX timer shows while you transmit |
@@ -77,7 +77,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 f462052e3b646310
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 c394974b099bdd9e
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -223,11 +223,13 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
   like a volume knob, so if you change it, check how you sound on another radio. Pressing 0 while
   editing returns to `DEFAULT`. The deviation at `DEFAULT` hasn't been measured, so ask someone how
   you sound before relying on it.
-- **`WATCH PRIORITY`:** the channel to keep an eye on; type its number, or 000 for `OFF`. While
+- **`WATCH PRIORITY`:** the channel to keep an eye on; type its number. To turn it off, press
+  Menu to edit (it shows `MENU=OFF`) and press Menu again before typing a digit, or type 000. While
   it's set, the status bar shows `WP` (`DWP` with dual watch, the two sharing their W). On the
-  main screen, with the squelch closed, the radio checks it for about 35 ms every second. A signal
-  there switches the selected side to it, and after 5 s of quiet it goes back; a key press keeps
-  you on it. It works with dual watch too, so three channels are watched; the check happens while
+  main screen, with the squelch closed, the radio checks it for about 30 ms every second. Only a
+  real carrier switches the selected side to it (band noise above the squelch doesn't), and on a
+  channel with a receive tone, only once that tone decodes. After 5 s of quiet it goes back; a key
+  press keeps you on it. It works with dual watch too, so three channels are watched; the check happens while
   the selected side is being listened to. A channel scan visits it every 2 s, whatever band is
   being scanned.
 - **`ID`** (under `ANI`): this radio's 3-digit ANI ID, sent after the separator when `ANI-TX` is
@@ -243,7 +245,7 @@ messages (0x194000-0x1953FF), the themes (0x1E0000) and TEXT's log (0x1F0000).
   straight back.
 - **`SQL`:** squelch, 0 to 9 or `AUTO`. `AUTO` measures the typical noise on the frequency you're
   on and opens 8 dB above it (closing at 5 dB), following the noise as it changes. A signal doesn't
-  move it unless it lasts a minute. While scanning, each frequency keeps its own noise reading until
+  move it unless it lasts a minute. While scanning, each channel keeps its own noise reading until
   power-off, learned over the first few passes.
 - **`ABR`** (under `DISPLAY`): how long the backlight stays on, `5S` to `120S` (5, 10, 15, 20, 30,
   60, 90 or 120 s), or `OFF` to keep it on.
@@ -358,6 +360,25 @@ You're responsible for what you transmit.
 - **FRS, GMRS and MURS:** this radio isn't type-accepted for them, so treat those channels as
   receive-only. Rules also vary by country.
 - **Power:** output hasn't been measured, and the radio's actual power may differ from its label.
+
+## Diagnostic firmware
+
+`UV-5RM_Diagnostic_Firmware.BF` turns a radio into a receive-only test instrument that logs over
+the programming cable (115200 baud, one text line per reading). It never transmits and never writes
+flash, so flashing the normal firmware back picks up with your settings and channels as they were.
+By default it surveys your scan channels; over the cable it can sweep any tunable range in fixed
+steps, follow one channel, or read and write the RF chip's registers. The screen shows what it's
+doing, the frequency, mode and tone, and the signal level in dBm with a bar, and the title bar turns
+orange on a signal and green once the squelch opens, so it can be read from a distance.
+
+```
+py source-changes\diag_log.py COM3 survey.log 2
+py source-changes\diag_log.py COM3 sweep.log 0.5 --cmd "S 144000 148000 12500"
+```
+
+The second argument is the log file and the third the hours to run. `diag.rs` in
+`firmware-source/src/app` lists the commands and the log line formats. Build it with
+`cargo build --release --features diag`.
 
 ## Building from source
 

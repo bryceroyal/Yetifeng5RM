@@ -28,9 +28,17 @@ const TONE_SETTLE_MS: u32 = 2;
 const AF_SETTLE_TICKS: u16 = 1000;
 /// How long muted audio is left to die away before the speaker amp goes off.
 const SPEAKER_FADE_MS: u32 = 20;
+#[cfg(feature = "diag")]
+pub struct DiagSample {
+    pub rssi: u16,
+    pub noise: u8,
+    pub glitch: u8,
+    pub status: u16,
+}
+
 /// On a channel with a receive tone, how long a carrier counts as busy
-/// before its tone has to match: 500 ms (CTCSS decodes in ~250 ms, DCS
-/// can take longer), in 100 us uptime ticks.
+/// before its tone has to match: 500 ms (CTCSS measured at 0-200 ms on
+/// W1RKZ, DCS can take longer), in 100 us uptime ticks.
 const TONE_WAIT_TICKS: u32 = 5000;
 
 /// How long the lost-carrier readings must last before the squelch-tail
@@ -912,10 +920,31 @@ impl<'a> Radio<'a> {
                         < TONE_WAIT_TICKS))
     }
 
+    /// A channel with a receive tone whose audio hasn't opened (the tone
+    /// hasn't matched, or there is nothing to match).
+    pub fn tone_unmatched(&self) -> bool {
+        self.has_rx_tone() && !self.audio_open
+    }
+
     /// For the RX LED and indicator: audio open, or a carrier on a channel
     /// without a receive tone (not the tone wait `signal_busy` allows).
     pub fn rx_heard(&self) -> bool {
         self.audio_open || (self.rssi_open && !self.has_rx_tone())
+    }
+
+    /// The receive tone decodes within `ms` (at once on a channel without
+    /// one), polled every 10 ms.
+    pub fn tone_within(&mut self, syst: &mut SYST, ms: u32) -> bool {
+        if !self.has_rx_tone() {
+            return true;
+        }
+        for _ in 0..ms / 10 {
+            if self.fd6818.subaudio_matched(syst) {
+                return true;
+            }
+            crate::hal::delay::ms(syst, 10);
+        }
+        false
     }
 
     pub fn chip_squelch_open(&mut self, syst: &mut SYST) -> bool {
@@ -1069,6 +1098,51 @@ impl<'a> Radio<'a> {
             self.fd6818.sq_th_out as u16
         };
         self.last_rssi + margin >= th
+    }
+
+    /// True when the demodulator hears a carrier rather than noise: the
+    /// noise reading drops well below its idle ~50 once FM quieting sets in.
+    /// Works whatever the RSSI says, so it tells the 2 m band noise (which
+    /// reads -70 to -85 dBm here) from a real signal.
+    pub fn noise_says_carrier(&mut self, syst: &mut SYST) -> bool {
+        self.fd6818.noise_quiet(syst)
+    }
+
+    /// True while a held carrier is still there: noise stays below the
+    /// level of plain noise and of an unkey tail (weak mobiles peak at 53).
+    pub fn noise_says_held(&mut self, syst: &mut SYST) -> bool {
+        self.fd6818.noise(syst) < 55
+    }
+
+    /// The scan waited out a full dwell on this channel without the
+    /// squelch opening: a steady carrier just under the open threshold (a
+    /// birdie, or traffic with another tone). Raise the floor 2 dB so the
+    /// quick check skips it next time; quiet readings bring it back down.
+    pub fn auto_wasted_dwell(&mut self, syst: &mut SYST) {
+        let f = self.auto_floor();
+        if f != 0 && f < 190 {
+            self.auto_rise = 0;
+            self.set_auto_floor(syst, f + 2);
+        }
+    }
+
+    /// Diagnostic firmware: RSSI (raw), noise, glitch and status in one go.
+    #[cfg(feature = "diag")]
+    pub fn diag_sample(&mut self, syst: &mut SYST) -> DiagSample {
+        DiagSample {
+            rssi: self.fd6818.get_rssi(syst),
+            noise: self.fd6818.noise(syst),
+            glitch: self.fd6818.reg(syst, 0x63) as u8,
+            status: self.fd6818.reg(syst, 0x0C),
+        }
+    }
+    #[cfg(feature = "diag")]
+    pub fn diag_reg(&mut self, syst: &mut SYST, addr: u8) -> u16 {
+        self.fd6818.reg(syst, addr)
+    }
+    #[cfg(feature = "diag")]
+    pub fn diag_reg_w(&mut self, syst: &mut SYST, addr: u8, v: u16) {
+        self.fd6818.reg_w(syst, addr, v)
     }
 
     pub fn set_agc_fix(&mut self, syst: &mut SYST, rank: Option<u8>) {

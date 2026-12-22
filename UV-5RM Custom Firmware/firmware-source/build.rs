@@ -48,6 +48,11 @@ fn main() {
         .unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
+    // The diagnostic firmware runs no apps, so its RAM may move the app
+    // area: memory.x skips that check when __diag is defined.
+    if env::var_os("CARGO_FEATURE_DIAG").is_some() {
+        println!("cargo:rustc-link-arg=--defsym=__diag=1");
+    }
     println!("cargo:rerun-if-changed=build.rs");
 
     println!("cargo:rustc-env=GIT_VERSION={}", git_version());
