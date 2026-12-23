@@ -126,18 +126,16 @@ mod theme;
 
 const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
-const GRAY: u16 = theme::DIM;
 const GREEN: u16 = theme::BRIGHT;
 const RED: u16 = theme::RED;
-const TITLE_BG: u16 = theme::TITLE_BG;
-/// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = theme::TITLE_TEXT;
 const SELECT_BG: u16 = theme::SELECT_BG;
 const SELECT_TEXT: u16 = theme::SELECT_TEXT;
 const YELLOW: u16 = theme::BRIGHT;
 
-const F5: u8 = 0; // 5x8
-const F6: u8 = 1; // 6x10
+/// The text grid, shared with the other apps.
+#[path = "../../../grid.rs"]
+mod grid;
+
 const SCREEN_W: u16 = 160;
 
 const R_FILTER: u8 = 0x2B;
@@ -513,13 +511,10 @@ impl Buf {
     }
 }
 
-fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
-    (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
-}
-
-const ROW_Y: i16 = 24;
-const ROW_H: i16 = 8; // 12 rows of the 8-pixel font between the header and the hint
-const VALUE_X: i16 = 100;
+/// The settings: one 5x8 row each in grid rows 2-13, values from column 20.
+const FIRST_ROW: i16 = 2;
+const VALUE_COL: i16 = 20;
+const HINT_ROW: i16 = 15;
 
 fn label(row: Row) -> &'static [u8] {
     match row {
@@ -574,24 +569,25 @@ fn draw(api: &Api) -> AppResult {
     }
     s.dirty = false;
     (api.fill_rect)(0, 0, SCREEN_W, 128, BLACK);
-    (api.fill_rect)(0, 0, SCREEN_W, 12, TITLE_BG);
-    text(api, 4, 1, b"TX AUDIO LAB", TITLE_FG, TITLE_BG, F6);
+    grid::title(api, b"TX LAB");
+    // "TX" once transmitted, the frequency and W/N in the title's second row.
+    let mut note = [0u8; 20];
+    let mut n = 0;
     if s.was_tx {
-        text(api, 136, 1, b"TX", RED, TITLE_BG, F6);
+        note[..3].copy_from_slice(b"TX ");
+        n = 3;
     }
-
-    let mut f = [0u8; 12];
-    let n = (api.fmt_freq)((api.get_master_freq)(), f.as_mut_ptr()) as usize;
-    text(api, 4, 14, &f[..n.min(f.len())], WHITE, BLACK, F6);
-    let wide: &[u8] = if (api.get_master_wide)() { b"WIDE" } else { b"NARROW" };
-    text(api, 100, 14, wide, GRAY, BLACK, F6);
+    n += (api.fmt_freq)((api.get_master_freq)(), note[n..].as_mut_ptr()) as usize;
+    note[n] = b' ';
+    note[n + 1] = if (api.get_master_wide)() { b'W' } else { b'N' };
+    grid::title_note(api, &note[..n + 2], if s.was_tx { RED } else { WHITE }, 18);
 
     for (i, &row) in ROWS.iter().enumerate() {
-        let y = ROW_Y + i as i16 * ROW_H;
-        let bg = if i == s.sel { SELECT_BG } else { BLACK };
-        (api.fill_rect)(0, y, SCREEN_W, ROW_H as u16, bg);
+        let y = (FIRST_ROW + i as i16) * grid::RH;
         let sel = i == s.sel;
-        text(api, 4, y, label(row), if sel { SELECT_TEXT } else { WHITE }, bg, F5);
+        let bg = if sel { SELECT_BG } else { BLACK };
+        (api.fill_rect)(0, y, SCREEN_W, grid::RH as u16, bg);
+        grid::text(api, 0, y, label(row), if sel { SELECT_TEXT } else { WHITE }, bg, grid::SMALL);
         let mut b = Buf::new();
         value(row, &s.now, &mut b);
         let fg = if sel {
@@ -601,15 +597,15 @@ fn draw(api: &Api) -> AppResult {
         } else {
             GREEN
         };
-        text(api, VALUE_X, y, &b.b[..b.n], fg, bg, F5);
+        grid::text(api, VALUE_COL * grid::CW, y, &b.b[..b.n], fg, bg, grid::SMALL);
     }
 
-    let hint: &[u8] = if s.refused {
-        b"TX REFUSED: CHECK TXINH/FLOCK"
+    if s.refused {
+        grid::clear_rows(api, HINT_ROW, 1);
+        grid::at(api, 0, HINT_ROW, b"TX REFUSED: CHECK TXINH/FLOCK", RED, grid::SMALL);
     } else {
-        b"*/# CHANGE 0 UNDO MENU ALL"
-    };
-    text(api, 4, 120, hint, if s.refused { RED } else { GRAY }, BLACK, F5);
+        grid::hint(api, HINT_ROW, b"*/# CHANGE 0 UNDO MENU ALL");
+    }
     AppResult::Continue
 }
 

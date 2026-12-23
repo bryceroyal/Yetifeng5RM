@@ -221,6 +221,16 @@ pub fn write_role_maps(out: &str, logo_path: &str) {
         &logo,
         &mut lits,
     );
+    // The scan screen, receiving on a named channel.
+    let scan = role_map(
+        &|_| {
+            crate::reset(0);
+            let a = app::App { transmitting: false, mic: 1, busy: false, long_name: true, b_selected: true };
+            ui::scan::draw_scan(crate::sim(), &a, &mut ui::scan::Cache::new());
+        },
+        &logo,
+        &mut lits,
+    );
     // The logo's brightness per pixel, as backdrop.rs works it out (0..93).
     let bright: Vec<u8> = logo
         .chunks_exact(2)
@@ -231,10 +241,11 @@ pub fn write_role_maps(out: &str, logo_path: &str) {
         .collect();
     let lits: Vec<String> = lits.iter().map(|v| format!("\"{v:04X}\"")).collect();
     let json = format!(
-        "{{\n\"note\": \"Made by the simulator (--rolemap) from the firmware's own drawing code. Each pixel: 0-28 theme role, 29 logo backdrop, 30+ fixed colour from lit.\",\n\"w\": 160, \"h\": 128,\n\"lit\": [{}],\n\"main\": \"{}\",\n\"menu\": \"{}\",\n\"logo\": \"{}\"\n}}\n",
+        "{{\n\"note\": \"Made by the simulator (--rolemap) from the firmware's own drawing code. Each pixel: 0-28 theme role, 29 logo backdrop, 30+ fixed colour from lit.\",\n\"w\": 160, \"h\": 128,\n\"lit\": [{}],\n\"main\": \"{}\",\n\"menu\": \"{}\",\n\"scan\": \"{}\",\n\"logo\": \"{}\"\n}}\n",
         lits.join(", "),
         b64(&main),
         b64(&menu),
+        b64(&scan),
         b64(&bright)
     );
     std::fs::write(out, json).unwrap();

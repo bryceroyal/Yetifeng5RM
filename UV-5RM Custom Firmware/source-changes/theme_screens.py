@@ -1,4 +1,4 @@
-"""The two theme preview screens, drawn by the firmware's own code.
+"""The theme preview screens (main, menu, scan), drawn by the firmware's own code.
 
 The simulator runs the firmware's real main-screen and menu code and records
 which theme role each pixel is drawn in (a "role map"). Colouring a role map
@@ -25,7 +25,7 @@ FW = os.path.join(HERE, "..", "firmware-source")
 LOGO = os.path.join(HERE, "..", "yeti_logo.rgb565")
 JSON_PATH = os.path.join(HERE, "theme_screens.json")
 W, H = 160, 128
-SCREENS = ("main", "menu")
+SCREENS = ("main", "menu", "scan")
 ROLE_BACKDROP = 15
 # Pixel codes in a map: 0-28 theme role, 30+ a fixed colour from "lit",
 # 100+ the logo backdrop at that brightness (0..93).
@@ -33,8 +33,8 @@ LIT_BASE, BACKDROP_BASE = 30, 100
 
 # What the maps are drawn from: if any of these change, run `make` again.
 SOURCES = [
-    os.path.join(FW, "src", "ui", f) for f in ("standby.rs", "list.rs", "font.rs", "icons.rs", "backdrop.rs", "theme.rs")
-] + [os.path.join(FW, "theme.rs"), os.path.join(HERE, "simulator", "screens.rs"), LOGO]
+    os.path.join(FW, "src", "ui", f) for f in ("standby.rs", "list.rs", "font.rs", "icons.rs", "backdrop.rs", "theme.rs", "scan.rs")
+] + [os.path.join(FW, "theme.rs"), os.path.join(FW, "rx_meter.rs"), os.path.join(HERE, "simulator", "screens.rs"), LOGO]
 
 
 def sources_hash():
