@@ -21,18 +21,17 @@ const BLACK: u16 = theme::BLACK;
 const WHITE: u16 = theme::TEXT;
 const GRAY: u16 = theme::DIM;
 const GRID: u16 = theme::LINE;
-const TITLE_BG: u16 = theme::TITLE_BG;
-/// Titles: bright amber on black, the selected row's colours inverted.
-const TITLE_FG: u16 = theme::TITLE_TEXT;
 const BAR: u16 = theme::TEXT;
 const PEAK: u16 = theme::BRIGHT;
 const YELLOW: u16 = theme::BRIGHT;
 const GREEN: u16 = theme::BRIGHT;
 const RED: u16 = theme::RED;
 
-const F5: u8 = 0;
-const F6: u8 = 1;
-const F9: u8 = 2;
+/// The text grid and the receive meter, shared with the other apps.
+#[path = "../../../grid.rs"]
+mod grid;
+#[path = "../../../rx_meter.rs"]
+mod rx_meter;
 
 const SCREEN_W: u16 = 160;
 const SCREEN_H: u16 = 128;
@@ -61,8 +60,15 @@ const RX_MAX_HZ: u32 = 560_000_000;
 
 const FREQ_DIGITS: usize = 6;
 const DIST_DIGITS: usize = 4;
-/// The meter's strip, under a rule at `METER_TOP - 2`.
-const METER_TOP: i16 = 102;
+/// The meter's strip, under a rule at `METER_TOP - 2` (as on the main screen).
+const METER_TOP: i16 = rx_meter::TOP as i16;
+/// Text-grid rows: level (2x), bar, trend (2x), distance, peak, key hints.
+const LEVEL_ROW: i16 = 2;
+const BAR_ROW: i16 = 4;
+const TREND_ROW: i16 = 6;
+const DIST_ROW: i16 = 9;
+const PEAK_ROW: i16 = 10;
+const HINT_ROW: i16 = 12;
 const DIST_MAX_TENTHS: u64 = 99_999;
 
 /// `10^(x/20)` times 1000, for x in 0..20 dB.
@@ -497,14 +503,11 @@ impl Buf {
     }
 }
 
-fn text(api: &Api, x: i16, y: i16, s: &[u8], fg: u16, bg: u16, font: u8) {
-    (api.draw_text)(x, y, s.as_ptr(), s.len() as u16, fg, bg, font);
-}
-
-fn line(api: &Api, y: i16, h: u16, s: &[u8], fg: u16, font: u8) {
-    (api.fill_rect)(0, y, 4, h, BLACK);
-    let end = (api.draw_text)(4, y, s.as_ptr(), s.len() as u16, fg, BLACK, font);
-    (api.fill_rect)(end as i16, y, SCREEN_W - end, h, BLACK);
+/// A whole-width line of text with its top in `row`, cleared to the right.
+fn line(api: &Api, row: i16, s: &[u8], fg: u16, font: u8) {
+    let rows = if font == grid::SMALL { 1 } else { 2 };
+    grid::clear_rows(api, row, rows);
+    grid::at(api, 0, row, s, fg, font);
 }
 
 fn raw_to_x(raw: u16) -> u16 {
@@ -512,8 +515,9 @@ fn raw_to_x(raw: u16) -> u16 {
     (v * (SCREEN_W as u32 - 2) / BAR_RAW_SPAN) as u16
 }
 
+/// The level bar, framed, in rows 4-5.
 fn draw_bar(api: &Api, st: &State) {
-    let (y, h) = (38i16, 12u16);
+    let (y, h) = (BAR_ROW * grid::RH + 1, 2 * grid::RH as u16 - 2);
     (api.fill_rect)(0, y, SCREEN_W, 1, GRID);
     (api.fill_rect)(0, y + h as i16 - 1, SCREEN_W, 1, GRID);
     (api.fill_rect)(0, y, 1, h, GRID);
@@ -534,9 +538,9 @@ fn draw_level(api: &Api, st: &State) {
     if st.present {
         b.i(api, st.level as i32 - RSSI_DBM_BASE);
         b.s(b" DBM");
-        line(api, 16, 20, b.as_slice(), WHITE, F9);
+        line(api, LEVEL_ROW, b.as_slice(), WHITE, grid::BIG);
     } else {
-        line(api, 16, 20, b"NO SIGNAL", GRAY, F9);
+        line(api, LEVEL_ROW, b"NO SIGNAL", GRAY, grid::BIG);
     }
 }
 
@@ -567,7 +571,7 @@ fn draw_trend(api: &Api, st: &State) {
         b.s(b" DBM");
         color = GRAY;
     }
-    line(api, 52, 20, b.as_slice(), color, F9);
+    line(api, TREND_ROW, b.as_slice(), color, grid::BIG);
 }
 
 fn draw_distance(api: &Api, st: &State) {
@@ -583,11 +587,11 @@ fn draw_distance(api: &Api, st: &State) {
             b.tenths(api, high);
             b.s(b" MI");
         }
-        line(api, 74, 12, b.as_slice(), YELLOW, F6);
+        line(api, DIST_ROW, b.as_slice(), YELLOW, grid::SMALL);
     } else if st.has_reading {
-        line(api, 74, 12, b"MENU: SET DISTANCE", GRAY, F6);
+        line(api, DIST_ROW, b"MENU: SET DISTANCE", GRAY, grid::SMALL);
     } else {
-        line(api, 74, 12, b"WAITING FOR SIGNAL", GRAY, F6);
+        line(api, DIST_ROW, b"WAITING FOR SIGNAL", GRAY, grid::SMALL);
     }
 
     let mut p = Buf::new();
@@ -601,25 +605,25 @@ fn draw_distance(api: &Api, st: &State) {
         }
         p.s(b"MUTED");
     }
-    line(api, 87, 12, p.as_slice(), GRAY, F6);
+    line(api, PEAK_ROW, p.as_slice(), GRAY, grid::SMALL);
 }
 
 fn draw_input(api: &Api, st: &State) {
     let mut b = Buf::new();
     if st.view == View::InputFreq {
-        (api.fill_rect)(0, 52, SCREEN_W, 20, BLACK);
-        let right = (api.entry_draw)(&st.input, 4, 54, 2, 0, YELLOW, BLACK);
-        text(api, right + 3, 62, b"MHZ", GRAY, BLACK, F5);
-        line(api, 74, 12, b"TYPE FREQUENCY, MHZ", GRAY, F6);
+        grid::clear_rows(api, TREND_ROW, 2);
+        let right = (api.entry_draw)(&st.input, 0, TREND_ROW * grid::RH, 2, 0, YELLOW, BLACK);
+        grid::text(api, right + grid::CW, (TREND_ROW + 1) * grid::RH, b"MHZ", GRAY, BLACK, grid::SMALL);
+        line(api, DIST_ROW, b"TYPE FREQUENCY, MHZ", GRAY, grid::SMALL);
     } else {
         // Typed digits fill from the right, with one decimal: 1 0 reads 1.0.
         b.tenths(api, st.input.entered_value() as u64);
         b.s(b" MI");
-        line(api, 52, 20, b.as_slice(), YELLOW, F9);
-        line(api, 74, 12, b"TYPE 1 0 FOR 1.0 MILE", GRAY, F6);
+        line(api, TREND_ROW, b.as_slice(), YELLOW, grid::BIG);
+        line(api, DIST_ROW, b"TYPE 1 0 FOR 1.0 MILE", GRAY, grid::SMALL);
     }
-    (api.fill_rect)(0, 87, SCREEN_W, 12, BLACK);
-    line(api, 118, 9, b"MENU OK  EXIT BACK", GRAY, F5);
+    grid::clear_rows(api, PEAK_ROW, 1);
+    grid::hint(api, HINT_ROW, b"MENU OK  EXIT BACK");
 }
 
 fn draw(api: &Api) -> AppResult {
@@ -629,13 +633,11 @@ fn draw(api: &Api) -> AppResult {
     }
     if st.full {
         (api.fill_rect)(0, 0, SCREEN_W, SCREEN_H, BLACK);
-        (api.fill_rect)(0, 0, SCREEN_W, 14, TITLE_BG);
         st.meter.drawn = false;
-        text(api, 4, 2, b"FOX HUNT", TITLE_FG, TITLE_BG, F6);
+        grid::title(api, b"FOX HUNT");
         let mut f = Buf::new();
         f.freq(api, st.hz);
-        let x = SCREEN_W as i16 - f.as_slice().len() as i16 * 6 - 2;
-        text(api, x, 2, f.as_slice(), TITLE_FG, TITLE_BG, F6);
+        grid::title_note(api, f.as_slice(), WHITE, 12);
         st.full = false;
     }
 
@@ -657,11 +659,11 @@ fn draw(api: &Api) -> AppResult {
         draw_distance(api, st);
         // A notice takes the peak line's place until the next key.
         match st.notice {
-            1 => line(api, 87, 12, b"NEEDS A SIGNAL FIRST", YELLOW, F6),
-            2 => line(api, 87, 12, b"NOT A VALID VALUE", YELLOW, F6),
+            1 => line(api, PEAK_ROW, b"NEEDS A SIGNAL FIRST", YELLOW, grid::SMALL),
+            2 => line(api, PEAK_ROW, b"NOT A VALID VALUE", YELLOW, grid::SMALL),
             _ => {}
         }
-        line(api, 118, 9, b"1 AUDIO 5 FREQ 0 RESET MENU CAL", GRAY, F5);
+        grid::hint(api, HINT_ROW, b"1 AUDIO 5 FREQ 0 RESET MENU CAL");
     }
     st.dirty = false;
     AppResult::Continue
