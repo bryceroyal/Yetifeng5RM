@@ -110,18 +110,19 @@ def pack(themes):
 
 
 def preview(themes, out_dir):
-    """Each theme on the main screen while transmitting and on the menu, drawn
-    from the firmware's own screen code (see theme_screens.py)."""
+    """Each theme on the main screen while transmitting, the scan screen while
+    receiving and the menu, drawn from the firmware's own screen code (see
+    theme_screens.py)."""
     from PIL import Image, ImageDraw
     sys.path.insert(0, HERE)
     import theme_screens
     maps = theme_screens.load()
     theme_screens.check(maps)
     os.makedirs(out_dir, exist_ok=True)
-    sheet = Image.new("RGB", (len(themes) * 170 + 10, 300), (40, 40, 40))
+    sheet = Image.new("RGB", (len(themes) * 170 + 10, 436), (40, 40, 40))
     for k, (name, cols) in enumerate(themes):
         x = 10 + k * 170
-        for y, screen in ((24, "menu"), (160, "main")):
+        for y, screen in ((24, "main"), (160, "scan"), (296, "menu")):
             im = Image.new("RGB", (160, 128))
             im.putdata([rgb(v) for v in theme_screens.render(maps, screen, cols)])
             sheet.paste(im, (x, y))
